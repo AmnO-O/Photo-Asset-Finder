@@ -44,7 +44,7 @@ class _MockBackbone(nn.Module):
 
 
 class _MockProcessor:
-    def __call__(self, images=None, text=None, padding=True, return_tensors="pt"):
+    def __call__(self, images=None, text=None, padding=True, truncation=False, max_length=None, return_tensors="pt"):
         if images is not None:
             tensors = []
             for img in images:
@@ -53,10 +53,11 @@ class _MockProcessor:
                 t[0], t[1], t[2] = r / 255.0, g / 255.0, b / 255.0
                 tensors.append(t)
             return {"pixel_values": torch.stack(tensors)}
-        max_len = max(len(t.split()) for t in text)
+        words = [t.split()[:max_length] if truncation else t.split() for t in text]
+        max_len = max(len(item) for item in words)
         ids = torch.zeros(len(text), max_len, dtype=torch.long)
-        for r, t in enumerate(text):
-            for c, w in enumerate(t.split()):
+        for r, item in enumerate(words):
+            for c, w in enumerate(item):
                 ids[r, c] = (sum(ord(ch) for ch in w) % 63) + 1
         return {"input_ids": ids}
 
@@ -88,6 +89,29 @@ def test_multi_image_fusion_mean_and_attention():
     out_attn = attn_fusion(img, txt, mask)
     assert out_attn.shape == (2, 2)
     assert torch.isfinite(out_attn).all()
+
+
+def test_tokens_truncate_to_backbone_limit():
+    model = BGERetriever(_MockBackbone(), _MockProcessor())
+    tokens = model.tokens(["word " * 40])
+    assert tokens["input_ids"].shape[1] == 32
+
+
+def test_composed_query_normalizes_each_branch_before_fusion():
+    model = BGERetriever(_MockBackbone(vision_dim=3, proj_dim=2), _MockProcessor())
+    model.backbone.get_image_features = lambda pixel_values: torch.tensor([[10.0, 0.0]])
+    model.backbone.get_text_features = lambda **kwargs: torch.tensor([[0.0, 1.0]])
+    result = model.encode_query(torch.zeros(1, 3, 8, 8), {"input_ids": torch.tensor([[1]])})
+    assert torch.allclose(result, F.normalize(torch.tensor([[1.0, 1.0]]), dim=-1))
+
+
+def test_vector_search_scores_half_precision_index_in_fp32():
+    search = VectorSearch(
+        ["a", "b"],
+        torch.tensor([[1.0, 0.0], [1.0, 0.001]], dtype=torch.float16),
+    )
+    _, scores = search.search(torch.tensor([[1.0, 0.0004]]), k=2)
+    assert max(scores[0]) > 1.0
 
 
 def test_pooler_cache_matches_direct_encode_and_vector_search(tmp_path):

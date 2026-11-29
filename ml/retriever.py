@@ -73,10 +73,14 @@ class BGERetriever(nn.Module):
         return self.processor(images=images, return_tensors="pt")["pixel_values"].to(self.device)
 
     def tokens(self, instructions):
-        encoded = self.processor(text=list(instructions), padding=True, return_tensors="pt")
         limit = self.backbone.config.text_config.max_position_embeddings
-        if encoded["input_ids"].shape[1] > limit:
-            raise ValueError(f"Instruction exceeds token limit {limit}")
+        encoded = self.processor(
+            text=list(instructions),
+            padding=True,
+            truncation=True,
+            max_length=limit,
+            return_tensors="pt",
+        )
         return {k: v.to(self.device) for k, v in encoded.items()}
 
     def encode_pooler(self, images):
@@ -105,7 +109,9 @@ class BGERetriever(nn.Module):
         features = raw.new_zeros(b, m, raw.shape[-1])
         features[image_mask] = raw
         fused = self.fusion(features, text if text is not None else features.mean(1), image_mask)
-        return F.normalize(fused if text is None else fused + text, dim=-1)
+        if text is None:
+            return F.normalize(fused, dim=-1)
+        return F.normalize(F.normalize(fused, dim=-1) + F.normalize(text, dim=-1), dim=-1)
 
     def query_from_records(self, records, gallery, mode="composed"):
         if mode not in {"composed", "image", "text"}:
@@ -191,8 +197,8 @@ class VectorSearch:
                 result_scores.append(picked_scores)
             return results, result_scores
 
-        q = queries.detach().to(device=self.embeddings.device, dtype=self.embeddings.dtype)
-        scores = (q @ self.embeddings.T).float()  # [B, N]
+        q = queries.detach().to(device=self.embeddings.device)
+        scores = q.float() @ self.embeddings.float().T  # [B, N]
 
         for row, whitelist in enumerate(allowed_ids):
             if whitelist is not None:
