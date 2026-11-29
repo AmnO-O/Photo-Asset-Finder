@@ -1,0 +1,333 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { BENCHMARK_QUERIES, CURATED_GALLERY, PRESET_QUERIES } from './data/gallery';
+import { runRetrievalPipeline } from './core/retrieval';
+import { extractImageAssetFromFile } from './utils/imageFeatures';
+import type {
+  FusionPolicy,
+  GalleryAsset,
+  PresetQuery,
+  RankedMatch,
+  RetrievalMode,
+  RetrievalRequest,
+  RetrievalResponse,
+} from './core/types';
+import { TopBar, type ActiveTab, type ThemeMode } from './components/TopBar';
+import { StudioView } from './components/StudioView';
+import { GalleryView } from './components/GalleryView';
+import { BenchmarksView } from './components/BenchmarksView';
+import { PipelineView } from './components/PipelineView';
+import { LightboxModal } from './components/LightboxModal';
+
+export function App() {
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    if (typeof document !== 'undefined') {
+      return document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+    }
+    return 'dark';
+  });
+
+  const [activeTab, setActiveTab] = useState<ActiveTab>('studio');
+  const [customAssets, setCustomAssets] = useState<GalleryAsset[]>([]);
+  const gallery = useMemo(() => [...CURATED_GALLERY, ...customAssets], [customAssets]);
+
+  const [referenceIds, setReferenceIds] = useState<string[]>(PRESET_QUERIES[0].referenceIds);
+  const [instruction, setInstruction] = useState<string>(PRESET_QUERIES[0].instruction);
+  const [mode, setMode] = useState<RetrievalMode>(PRESET_QUERIES[0].mode);
+  const [fusion, setFusion] = useState<FusionPolicy>(PRESET_QUERIES[0].fusion);
+  const [excludeReferences, setExcludeReferences] = useState(true);
+  const [enableRerank, setEnableRerank] = useState(true);
+  const [fusionAlpha, setFusionAlpha] = useState(0.35);
+  const [subsetEnabled, setSubsetEnabled] = useState(false);
+  const [subsetIds, setSubsetIds] = useState<string[]>(['plate-01', 'plate-02', 'plate-04', 'plate-06']);
+  const [externalBackendUrl, setExternalBackendUrl] = useState('');
+
+  const [results, setResults] = useState<RetrievalResponse | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [isUploadingRef, setIsUploadingRef] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [inspectedAsset, setInspectedAsset] = useState<GalleryAsset | null>(null);
+  const [inspectedMatch, setInspectedMatch] = useState<RankedMatch | null>(null);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'dark') {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+    try {
+      localStorage.setItem('paf-theme', theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
+
+  const executeRetrieval = useCallback(
+    async (overrides?: Partial<RetrievalRequest> & { galleryOverride?: GalleryAsset[]; customAssetsOverride?: GalleryAsset[] }) => {
+      const activeMode = overrides?.mode ?? mode;
+      const activeRefs = overrides?.referenceIds ?? referenceIds;
+      const activeInstr = overrides?.instruction ?? instruction;
+      const activeGallery = overrides?.galleryOverride ?? gallery;
+      const activeCustom = overrides?.customAssetsOverride ?? customAssets;
+
+      if (activeMode !== 'text' && activeRefs.length === 0) {
+        setError('Select at least one reference plate or switch to Text mode.');
+        return;
+      }
+      if (activeMode === 'text' && activeInstr.trim().length === 0) {
+        setError('Enter a text query to search the gallery.');
+        return;
+      }
+
+      const requestPayload: RetrievalRequest = {
+        referenceIds: activeRefs,
+        instruction: activeInstr,
+        mode: activeMode,
+        fusion: overrides?.fusion ?? fusion,
+        topK: activeGallery.length,
+        excludeReferences: overrides?.excludeReferences ?? excludeReferences,
+        subsetIds: subsetEnabled ? subsetIds : undefined,
+        enableRerank: overrides?.enableRerank ?? enableRerank,
+        fusionAlpha: overrides?.fusionAlpha ?? fusionAlpha,
+      };
+
+      setIsLoading(true);
+      setError(null);
+
+      try {
+        const res = await fetch('/api/retrieve', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            request: requestPayload,
+            customAssets: activeCustom,
+            externalBackendUrl: externalBackendUrl || undefined,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || `Server responded with ${res.status}`);
+        }
+        setResults(data as RetrievalResponse);
+      } catch (err) {
+        if (externalBackendUrl) {
+          setError(err instanceof Error ? err.message : 'External inference error');
+        } else {
+          const localRes = runRetrievalPipeline(activeGallery, requestPayload);
+          setResults(localRes);
+        }
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [
+      mode,
+      referenceIds,
+      instruction,
+      fusion,
+      gallery,
+      excludeReferences,
+      subsetEnabled,
+      subsetIds,
+      enableRerank,
+      fusionAlpha,
+      customAssets,
+      externalBackendUrl,
+    ]
+  );
+
+  // Run initial query on first mount so the Studio opens populated
+  useEffect(() => {
+    void executeRetrieval();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function computeNextRefs(prev: string[], slot: 0 | 1, assetId: string | null): string[] {
+    const next = [...prev];
+    if (assetId === null) {
+      next.splice(slot, 1);
+    } else if (slot === 0) {
+      next[0] = assetId;
+    } else {
+      if (next.length === 0) {
+        next[0] = assetId;
+      } else {
+        next[1] = assetId;
+      }
+    }
+    return Array.from(new Set(next)).slice(0, 2);
+  }
+
+  function handleChangeReference(slot: 0 | 1, assetId: string | null) {
+    setReferenceIds((prev) => {
+      const deduped = computeNextRefs(prev, slot, assetId);
+      if (mode === 'text' && deduped.length > 0) {
+        setMode('composed');
+      }
+      return deduped;
+    });
+  }
+
+  async function handleUploadReference(file: File, targetSlot?: 0 | 1) {
+    if (!file.type.startsWith('image/')) {
+      setError(`Unsupported file type for ${file.name}. Please upload PNG, JPG, or WebP images.`);
+      return;
+    }
+    setIsUploadingRef(true);
+    setError(null);
+    try {
+      const newAsset = await extractImageAssetFromFile(file);
+      const nextCustom = [...customAssets, newAsset];
+      const nextGallery = [...CURATED_GALLERY, ...nextCustom];
+      setCustomAssets(nextCustom);
+
+      const resolvedSlot: 0 | 1 =
+        targetSlot !== undefined ? targetSlot : referenceIds.length === 0 ? 0 : referenceIds.length === 1 ? 1 : 0;
+      const nextRefs = computeNextRefs(referenceIds, resolvedSlot, newAsset.id);
+      const nextMode: RetrievalMode = mode === 'text' ? 'composed' : mode;
+      setReferenceIds(nextRefs);
+      if (mode === 'text') setMode('composed');
+
+      await executeRetrieval({
+        referenceIds: nextRefs,
+        mode: nextMode,
+        galleryOverride: nextGallery,
+        customAssetsOverride: nextCustom,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to upload reference image');
+    } finally {
+      setIsUploadingRef(false);
+    }
+  }
+
+  function handleApplyPreset(preset: PresetQuery) {
+    setReferenceIds(preset.referenceIds);
+    setInstruction(preset.instruction);
+    setMode(preset.mode);
+    setFusion(preset.fusion);
+    void executeRetrieval({
+      referenceIds: preset.referenceIds,
+      instruction: preset.instruction,
+      mode: preset.mode,
+      fusion: preset.fusion,
+    });
+  }
+
+  function handleToggleSubsetId(assetId: string) {
+    setSubsetIds((prev) =>
+      prev.includes(assetId) ? prev.filter((id) => id !== assetId) : [...prev, assetId]
+    );
+  }
+
+  function handleAddAssets(added: GalleryAsset[]) {
+    setCustomAssets((prev) => [...prev, ...added]);
+  }
+
+  function handleRemoveCustomAsset(assetId: string) {
+    setCustomAssets((prev) => prev.filter((a) => a.id !== assetId));
+    setReferenceIds((prev) => prev.filter((id) => id !== assetId));
+  }
+
+  function handleAssignFromGallery(slot: 0 | 1, assetId: string) {
+    handleChangeReference(slot, assetId);
+    setActiveTab('studio');
+  }
+
+  return (
+    <div className="flex min-h-screen flex-col bg-[#F6F6F8] text-[#111114] transition-colors duration-150 dark:bg-[#0A0A0C] dark:text-[#F4F4F6]">
+      <TopBar
+        activeTab={activeTab}
+        theme={theme}
+        onSelectTab={setActiveTab}
+        onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+        onTriggerUpload={() => setActiveTab('gallery')}
+      />
+
+      <main className="flex-1">
+        {activeTab === 'studio' && (
+          <StudioView
+            gallery={gallery}
+            presets={PRESET_QUERIES}
+            referenceIds={referenceIds}
+            instruction={instruction}
+            mode={mode}
+            fusion={fusion}
+            excludeReferences={excludeReferences}
+            enableRerank={enableRerank}
+            fusionAlpha={fusionAlpha}
+            subsetEnabled={subsetEnabled}
+            subsetIds={subsetIds}
+            results={results}
+            isLoading={isLoading}
+            isUploadingRef={isUploadingRef}
+            error={error}
+            onChangeReference={handleChangeReference}
+            onUploadReference={handleUploadReference}
+            onChangeInstruction={setInstruction}
+            onChangeMode={setMode}
+            onChangeFusion={setFusion}
+            onToggleExcludeRefs={setExcludeReferences}
+            onToggleRerank={setEnableRerank}
+            onChangeAlpha={setFusionAlpha}
+            onToggleSubsetEnabled={setSubsetEnabled}
+            onToggleSubsetId={handleToggleSubsetId}
+            onApplyPreset={handleApplyPreset}
+            onRunRetrieve={() => void executeRetrieval()}
+            onInspectMatch={(match) => {
+              setInspectedAsset(match.asset);
+              setInspectedMatch(match);
+            }}
+          />
+        )}
+
+        {activeTab === 'gallery' && (
+          <GalleryView
+            gallery={gallery}
+            referenceIds={referenceIds}
+            onAddAssets={handleAddAssets}
+            onRemoveCustomAsset={handleRemoveCustomAsset}
+            onInspectAsset={(asset) => {
+              setInspectedAsset(asset);
+              setInspectedMatch(null);
+            }}
+            onAssignReference={handleAssignFromGallery}
+          />
+        )}
+
+        {activeTab === 'benchmarks' && (
+          <BenchmarksView gallery={gallery} queries={BENCHMARK_QUERIES} />
+        )}
+
+        {activeTab === 'pipeline' && (
+          <PipelineView
+            gallery={gallery}
+            externalBackendUrl={externalBackendUrl}
+            onSaveExternalBackendUrl={setExternalBackendUrl}
+          />
+        )}
+      </main>
+
+      <footer className="border-t border-[#E0E0E7] py-6 dark:border-[#24242C]">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-6 text-xs text-[#686875] dark:text-[#71717A]">
+          <span>Photo Asset Finder · Composed Image Retrieval</span>
+          <span>Retrieve · Rerank · Score Fusion</span>
+        </div>
+      </footer>
+
+      <LightboxModal
+        asset={inspectedAsset}
+        match={inspectedMatch}
+        referenceIds={referenceIds}
+        onClose={() => {
+          setInspectedAsset(null);
+          setInspectedMatch(null);
+        }}
+        onAssignReference={(assetId, slot) => handleChangeReference(slot, assetId)}
+      />
+    </div>
+  );
+}
+
+export default App;

@@ -1,0 +1,4 @@
+{
+  "name": "photo-asset-finder",
+  "description": "Composed Image Retrieval (CIR) darkroom studio built around a Retrieve, Rerank, and Score Fusion pipeline."
+}

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Photo Asset Finder</title>
+    <meta
+      name="description"
+      content="Composed Image Retrieval (CIR) darkroom studio built around a Retrieve, Rerank, and Score Fusion pipeline."
+    />
+    <meta property="og:title" content="Photo Asset Finder" />
+    <meta
+      property="og:description"
+      content="Composed Image Retrieval (CIR) darkroom studio built around a Retrieve, Rerank, and Score Fusion pipeline."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('paf-theme');
+          if (saved === 'light') {
+            document.documentElement.classList.remove('dark');
+          } else {
+            document.documentElement.classList.add('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-[#F6F6F8] text-[#111114] dark:bg-[#0A0A0C] dark:text-[#F4F4F6] antialiased selection:bg-[#F2B705] selection:text-[#0A0A0C]">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
