@@ -22,13 +22,18 @@ from training.datasets.pinpoint import normalize_query_id
 from training.evaluate import evaluate_predictions
 
 
-def fetch_image(sig: str, url: str, cache_dir: Path, timeout: int = 10) -> Path | None:
-    """Download an image by signature if not cached; return local path or None on failure."""
+def signature_to_url(sig: str) -> str:
+    """Convert a PinPoint image signature to its Pinterest CDN URL."""
+    return f"https://i.pinimg.com/736x/{sig[:2]}/{sig[2:4]}/{sig[4:6]}/{sig}.jpg"
+
+
+def fetch_image(sig: str, cache_dir: Path, timeout: int = 10) -> Path | None:
+    """Download an image by signature from Pinterest CDN if not cached; return local path or None."""
     dest = cache_dir / f"{sig}.jpg"
     if dest.exists():
         return dest
     try:
-        resp = requests.get(url, timeout=timeout, headers={"User-Agent": "PhotoAssetFinder/1.0"})
+        resp = requests.get(signature_to_url(sig), timeout=timeout, headers={"User-Agent": "Mozilla/5.0"})
         resp.raise_for_status()
         dest.write_bytes(resp.content)
         with Image.open(dest) as img:
@@ -40,10 +45,9 @@ def fetch_image(sig: str, url: str, cache_dir: Path, timeout: int = 10) -> Path 
         return None
 
 
-def build_pinpoint_sample(parquet_path: Path, attr_path: Path, cache_dir: Path, max_queries: int) -> RetrievalData:
+def build_pinpoint_sample(parquet_path: Path, cache_dir: Path, max_queries: int) -> RetrievalData:
     """Load up to max_queries PinPoint queries whose reference and positive images resolve."""
     df = pd.read_parquet(parquet_path)
-    attr = json.loads(attr_path.read_text(encoding="utf-8"))
     cache_dir.mkdir(parents=True, exist_ok=True)
 
     gallery: dict[str, Path] = {}
@@ -59,19 +63,19 @@ def build_pinpoint_sample(parquet_path: Path, attr_path: Path, cache_dir: Path, 
 
         raw_pos = row["positive_candidates"] if row["positive_candidates"] is not None else []
         raw_neg = row["negative_candidates"] if row["negative_candidates"] is not None else []
-        pos_sigs = [str(x) for x in raw_pos if x and str(x) in attr]
-        neg_sigs = [str(x) for x in raw_neg if x and str(x) in attr][:5]
+        pos_sigs = [str(x) for x in raw_pos if x][:5]
+        neg_sigs = [str(x) for x in raw_neg if x][:5]
 
-        if not all(r in attr for r in refs) or not pos_sigs:
+        if not pos_sigs:
             continue
 
-        ref_paths = {r: fetch_image(r, attr[r]["original_url"], cache_dir) for r in refs}
+        ref_paths = {r: fetch_image(r, cache_dir) for r in refs}
         if not all(ref_paths.values()):
             continue
 
         pos_ok = []
         for s in pos_sigs:
-            p = fetch_image(s, attr[s]["original_url"], cache_dir)
+            p = fetch_image(s, cache_dir)
             if p:
                 pos_ok.append((s, p))
         if not pos_ok:
@@ -80,7 +84,7 @@ def build_pinpoint_sample(parquet_path: Path, attr_path: Path, cache_dir: Path, 
         for s, p in list(ref_paths.items()) + pos_ok:
             gallery[s] = p  # type: ignore[assignment]
         for s in neg_sigs:
-            p = fetch_image(s, attr[s]["original_url"], cache_dir)
+            p = fetch_image(s, cache_dir)
             if p:
                 gallery[s] = p
 
@@ -111,7 +115,7 @@ def main():
     args = parser.parse_args()
 
     print(f"Preparing up to {args.max_queries} PinPoint queries...")
-    data = build_pinpoint_sample(Path(args.parquet), Path(args.attr), Path(args.cache_dir), args.max_queries)
+    data = build_pinpoint_sample(Path(args.parquet), Path(args.cache_dir), args.max_queries)
     print(f"Loaded {len(data.queries)} queries and {len(data.gallery)} gallery images.")
     if not data.queries:
         print("No valid queries resolved. Exiting.")
