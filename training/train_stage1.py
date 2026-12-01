@@ -93,7 +93,9 @@ def train_stage1(model, data, cfg: TrainStage1Config, resume=None):
     scheduler = make_warmup_cosine_scheduler(optimizer, cfg.steps, cfg.warmup_ratio)
 
     use_amp = cfg.amp and torch.device(model.device).type == "cuda"
-    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
+    has_bf16 = any(p.dtype == torch.bfloat16 for p in params)
+    amp_dtype = torch.bfloat16 if has_bf16 else torch.float16
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp and not has_bf16)
 
     start_step = 0
     if resume:
@@ -110,7 +112,7 @@ def train_stage1(model, data, cfg: TrainStage1Config, resume=None):
         target_ids = sample_batch_targets(batch, cfg.hard_negatives, rng)
 
         optimizer.zero_grad(set_to_none=True)
-        with torch.amp.autocast("cuda", enabled=use_amp):
+        with torch.amp.autocast("cuda", enabled=use_amp, dtype=amp_dtype):
             query_emb = model.query_from_records(batch, data.gallery, mode="composed")
             target_emb = model.encode_gallery(model.pixels([data.gallery[i] for i in target_ids]))
             pos_mask = torch.tensor(
