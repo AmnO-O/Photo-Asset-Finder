@@ -15,9 +15,10 @@ if str(ROOT) not in sys.path:
 
 from ml.config import ModelConfig
 from ml.indexer import build_pooler_cache
-from ml.pipeline import retrieve_top_c
+from ml.pipeline import retrieve_top_c, save_pinpoint_json
 from ml.retriever import BGERetriever, VectorSearch
 from training.datasets import Query, RetrievalData
+from training.datasets.pinpoint import normalize_query_id
 from training.evaluate import evaluate_predictions
 
 
@@ -85,7 +86,7 @@ def build_pinpoint_sample(parquet_path: Path, attr_path: Path, cache_dir: Path, 
 
         queries.append(
             Query(
-                query_id=str(row["query_id"]),
+                query_id=normalize_query_id(row["query_id"]),
                 reference_ids=tuple(refs),
                 instruction=str(row["instruction"]),
                 positive_ids=tuple(s for s, _ in pos_ok),
@@ -103,6 +104,8 @@ def main():
     parser.add_argument("--attr", default="data/pinpoint-dataset/image_attribution.json")
     parser.add_argument("--cache-dir", default="data/pinpoint-dataset/_cache_images")
     parser.add_argument("--pooler-dir", default="checkpoints/pooler_cache_pinpoint_zs")
+    parser.add_argument("--output-json", default="checkpoints/pinpoint_zs_results.json")
+    parser.add_argument("--output-csv", default="checkpoints/pinpoint_zs_metrics.csv")
     parser.add_argument("--max-queries", type=int, default=5)
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = parser.parse_args()
@@ -126,13 +129,32 @@ def main():
         model, data, pooler_cache, VectorSearch, k=min(50, len(data.gallery)),
         batch_size=8, mode="composed", index_dtype=torch.float32,
     )
+    save_pinpoint_json(args.output_json, out["predictions"])
     metrics = evaluate_predictions(
         out["predictions"], data.queries, ks=(1, 5, 10), subset_predictions=out["subsets"] or None
     )
-    print("\n=== Zero-Shot PinPoint Metrics ===")
+    print("\n=== Stage 1 Quick Metrics ===")
     for k, v in metrics.items():
         print(f"  {k}: {v:.4f}" if isinstance(v, float) else f"  {k}: {v}")
     print(f"  mean_seconds_per_query: {out['timing']['mean_seconds_per_query']:.4f}s")
+
+    # Run PinPoint's official evaluator (Precision@k, Recall@k, mAP@k, NegRecall@k, mAP@k_noNeg)
+    pp_dir = Path(args.parquet).resolve().parent
+    pp_eval = pp_dir / "evaluate.py"
+    if pp_eval.exists():
+        import subprocess
+        print("\n=== Official PinPoint Metrics ===")
+        subprocess.run(
+            [
+                sys.executable,
+                str(pp_eval),
+                "--results", str(Path(args.output_json).resolve()),
+                "--ground_truth", str(Path(args.parquet).resolve()),
+                "--output", str(Path(args.output_csv).resolve()),
+            ],
+            cwd=str(pp_dir),
+            check=False,
+        )
 
 
 if __name__ == "__main__":
