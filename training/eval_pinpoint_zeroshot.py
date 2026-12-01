@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from ml.config import ModelConfig
-from ml.indexer import build_pooler_cache
+from ml.indexer import PoolerCache, build_pooler_cache
 from ml.pipeline import retrieve_top_c, save_pinpoint_json
 from ml.retriever import BGERetriever, VectorSearch
 from training.datasets import Query, RetrievalData
@@ -126,9 +126,10 @@ def main():
     model = BGERetriever.from_pretrained(mcfg.name, mcfg.revision, device=args.device, fusion=mcfg.fusion)
 
     dtype = "float16" if args.device.startswith("cuda") else "float32"
-    pooler_cache = build_pooler_cache(
+    build_pooler_cache(
         model, data.gallery, args.pooler_dir, batch_size=8, dtype=dtype
     )
+    pooler_cache = PoolerCache(args.pooler_dir)
     out = retrieve_top_c(
         model, data, pooler_cache, VectorSearch, k=min(50, len(data.gallery)),
         batch_size=8, mode="composed", index_dtype=torch.float32,
