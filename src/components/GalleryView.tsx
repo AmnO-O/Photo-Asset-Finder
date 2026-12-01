@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { Upload, Trash2 } from 'lucide-react';
+import { Upload, Trash2, Plus } from 'lucide-react';
 import type { GalleryAsset } from '../core/types';
 import { AssetVisual } from './AssetVisual';
 import { extractImageAssetFromFile } from '../utils/imageFeatures';
@@ -26,6 +26,39 @@ export function GalleryView({
   const [searchTerm, setSearchTerm] = useState('');
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [pinpointOffset, setPinpointOffset] = useState(0);
+  const [pinpointTotal, setPinpointTotal] = useState<number | null>(null);
+  const [hasMorePinpoint, setHasMorePinpoint] = useState(true);
+  const [loadingPinpoint, setLoadingPinpoint] = useState(false);
+
+  async function handleLoadMorePinpoint() {
+    if (loadingPinpoint || !hasMorePinpoint) return;
+    setLoadingPinpoint(true);
+    setUploadError(null);
+    try {
+      const res = await fetch(`/api/pinpoint-assets?offset=${pinpointOffset}&limit=12`);
+      if (!res.ok) {
+        throw new Error(`Failed to load PinPoint assets (HTTP ${res.status})`);
+      }
+      const data = (await res.json()) as {
+        assets: GalleryAsset[];
+        total: number;
+        hasMore: boolean;
+      };
+      const existingIds = new Set(gallery.map((a) => a.id));
+      const fresh = data.assets.filter((a) => !existingIds.has(a.id));
+      if (fresh.length > 0) {
+        onAddAssets(fresh);
+      }
+      setPinpointOffset((prev) => prev + data.assets.length);
+      setPinpointTotal(data.total);
+      setHasMorePinpoint(data.hasMore);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Unable to load PinPoint assets');
+    } finally {
+      setLoadingPinpoint(false);
+    }
+  }
 
   const collections = useMemo(() => {
     const unique = Array.from(new Set(gallery.map((a) => a.collection)));
@@ -206,6 +239,23 @@ export function GalleryView({
               </article>
             );
           })}
+        </div>
+      )}
+      {hasMorePinpoint && (
+        <div className="flex flex-col items-center gap-2 pt-4">
+          <button
+            type="button"
+            disabled={loadingPinpoint}
+            onClick={() => void handleLoadMorePinpoint()}
+            className="flex items-center gap-2 rounded-md border border-[#E0E0E7] bg-white px-5 py-2.5 text-xs font-semibold text-[#111114] transition-colors hover:border-[#F2B705] hover:bg-[#FFFBEB] disabled:opacity-50 dark:border-[#24242C] dark:bg-[#131317] dark:text-[#F4F4F6] dark:hover:border-[#F2B705] dark:hover:bg-[#1C1C22]"
+          >
+            <Plus className="h-4 w-4 text-[#F2B705]" aria-hidden="true" />
+            <span>
+              {loadingPinpoint
+                ? 'Loading PinPoint URLs...'
+                : `Load More PinPoint (+12)${pinpointTotal !== null ? ` · ${pinpointOffset}/${pinpointTotal}` : ''}`}
+            </span>
+          </button>
         </div>
       )}
     </div>

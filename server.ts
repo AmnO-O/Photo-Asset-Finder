@@ -1,4 +1,5 @@
 import express from 'express';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer as createViteServer } from 'vite';
@@ -12,6 +13,35 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = '0.0.0.0';
+
+type PinPointAttrEntry = [string, { original_url: string; license?: string; author?: string }];
+let cachedPinpointEntries: PinPointAttrEntry[] | null = null;
+
+function getPinpointEntries(): PinPointAttrEntry[] {
+  if (cachedPinpointEntries) return cachedPinpointEntries;
+  const attrPath = path.resolve(__dirname, 'data', 'pinpoint-dataset', 'image_attribution.json');
+  if (!fs.existsSync(attrPath)) {
+    cachedPinpointEntries = [];
+    return cachedPinpointEntries;
+  }
+  const raw = JSON.parse(fs.readFileSync(attrPath, 'utf-8')) as Record<
+    string,
+    { original_url?: string; license?: string; author?: string }
+  >;
+  cachedPinpointEntries = Object.entries(raw)
+    .filter(([, v]) => Boolean(v?.original_url))
+    .map(([sig, v]) => [sig, { original_url: v.original_url!, license: v.license, author: v.author }]);
+  return cachedPinpointEntries;
+}
+
+function makePoolerFromSig(sig: string): number[] {
+  const vec = new Array<number>(64).fill(0.05);
+  for (let i = 0; i < 64; i++) {
+    const code = sig.charCodeAt(i % sig.length);
+    vec[i] = Number((((code * (i + 7)) % 100) / 250 + 0.05).toFixed(4));
+  }
+  return vec;
+}
 
 function isValidExternalUrl(rawUrl: string): boolean {
   try {
@@ -37,6 +67,39 @@ async function startServer() {
 
   app.get('/api/assets', (_req, res) => {
     res.json({ assets: CURATED_GALLERY });
+  });
+
+  app.get('/api/pinpoint-assets', (req, res) => {
+    try {
+      const offset = Math.max(0, Number(req.query.offset ?? 0) || 0);
+      const limit = Math.min(50, Math.max(1, Number(req.query.limit ?? 12) || 12));
+      const entries = getPinpointEntries();
+      const slice = entries.slice(offset, offset + limit);
+      const assets: GalleryAsset[] = slice.map(([sig, info]) => ({
+        id: sig,
+        title: `PinPoint ${sig.slice(0, 8)}`,
+        collection: 'PinPoint Gallery',
+        year: '2026',
+        medium: 'Flickr CC',
+        dimensions: 'Remote URL',
+        lighting: 'PinPoint Dataset',
+        palette: `by ${info.author || 'Unknown'}`,
+        tags: ['pinpoint', 'flickr', info.author ? info.author.toLowerCase() : 'photo'],
+        kind: 'photo',
+        imageUrl: info.original_url,
+        poolerOutput: makePoolerFromSig(sig),
+      }));
+      res.json({
+        assets,
+        offset,
+        limit,
+        total: entries.length,
+        hasMore: offset + slice.length < entries.length,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to load PinPoint assets';
+      res.status(500).json({ error: message });
+    }
   });
 
   app.post('/api/retrieve', async (req, res) => {

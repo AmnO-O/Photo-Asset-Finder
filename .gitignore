@@ -16,11 +16,12 @@ checkpoints/*
 *.faiss
 
 # Data & artifacts
-data/
+/data/
 artifacts/
 *.parquet
 
 # Node / Frontend
+node_modules/
 frontend/node_modules/
 frontend/dist/
 frontend/.next/
