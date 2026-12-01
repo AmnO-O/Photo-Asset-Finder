@@ -108,6 +108,7 @@ def main():
     parser.add_argument("--attr", default="data/pinpoint-dataset/image_attribution.json")
     parser.add_argument("--cache-dir", default="data/pinpoint-dataset/_cache_images")
     parser.add_argument("--pooler-dir", default="checkpoints/pooler_cache_pinpoint_zs")
+    parser.add_argument("--checkpoint", default="", help="Optional Stage 1 checkpoint path")
     parser.add_argument("--output-json", default="checkpoints/pinpoint_zs_results.json")
     parser.add_argument("--output-csv", default="checkpoints/pinpoint_zs_metrics.csv")
     parser.add_argument("--max-queries", type=int, default=5)
@@ -124,6 +125,10 @@ def main():
     mcfg = ModelConfig()
     print(f"Loading {mcfg.name} on {args.device}...")
     model = BGERetriever.from_pretrained(mcfg.name, mcfg.revision, device=args.device, fusion=mcfg.fusion)
+    if args.checkpoint:
+        from training.train_stage1 import restore_checkpoint
+        restore_checkpoint(args.checkpoint, model)
+        print(f"Restored Stage 1 checkpoint: {args.checkpoint}")
 
     dtype = "float16" if args.device.startswith("cuda") else "float32"
     build_pooler_cache(
