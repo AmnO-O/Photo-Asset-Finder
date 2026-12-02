@@ -250,6 +250,42 @@ export function App() {
     }
   }, []);
 
+  const handleTestPinpointQuery = useCallback(
+    (query: BenchmarkQuery, assets: GalleryAsset[], useSubset: boolean) => {
+      const mergedCustom = [...customAssets];
+      const seen = new Set([...CURATED_GALLERY, ...mergedCustom].map((a) => a.id));
+      for (const asset of assets) {
+        if (seen.has(asset.id)) continue;
+        seen.add(asset.id);
+        mergedCustom.push(asset);
+      }
+      setCustomAssets(mergedCustom);
+
+      const nextRefs = query.referenceIds.slice(0, 2);
+      const nextSubset = useSubset && query.subsetIds && query.subsetIds.length > 0 ? query.subsetIds : undefined;
+      setActiveBenchmark(query);
+      setReferenceIds(nextRefs);
+      setInstruction(query.instruction);
+      setMode('composed');
+      setTopKChoice(10);
+      setSubsetEnabled(Boolean(nextSubset));
+      if (nextSubset) {
+        setSubsetIds(nextSubset);
+      }
+      setActiveTab('studio');
+      void executeRetrieval({
+        referenceIds: nextRefs,
+        instruction: query.instruction,
+        mode: 'composed',
+        fusion,
+        subsetIds: nextSubset,
+        galleryOverride: [...CURATED_GALLERY, ...mergedCustom],
+        customAssetsOverride: mergedCustom,
+      });
+    },
+    [customAssets, fusion, executeRetrieval]
+  );
+
   function handleTestBenchmarkInStudio(query: BenchmarkQuery, useSubset = false) {
     const nextRefs = query.referenceIds.slice(0, 2);
     const nextSubset = useSubset && query.subsetIds && query.subsetIds.length > 0 ? query.subsetIds : undefined;
@@ -302,7 +338,7 @@ export function App() {
         onTriggerUpload={() => setActiveTab('gallery')}
       />
 
-      <main className="flex-1">
+      <main key={activeTab} className="flex-1 animate-fade-in">
         {activeTab === 'studio' && (
           <StudioView
             gallery={gallery}
@@ -358,9 +394,8 @@ export function App() {
         {activeTab === 'eda' && (
           <EdaView
             gallery={gallery}
-            queries={edaQueries}
             onImportPinpointData={handleImportPinpointData}
-            onTestInStudio={handleTestBenchmarkInStudio}
+            onTestQueryInStudio={handleTestPinpointQuery}
             onInspectAsset={(asset) => {
               setInspectedAsset(asset);
               setInspectedMatch(null);

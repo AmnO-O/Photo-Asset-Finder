@@ -16,6 +16,10 @@
     color-scheme: dark;
   }
 
+  html {
+    scroll-behavior: smooth;
+  }
+
   html,
   body {
     font-family: var(--font-sans);
@@ -33,6 +37,195 @@
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
+  }
+
+  ::selection {
+    background: #f2b705;
+    color: #0a0a0c;
+  }
+}
+
+/* ---------- Motion ---------- */
+@keyframes paf-fade-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes paf-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes paf-scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes paf-slide-down {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes paf-shimmer {
+  0% {
+    background-position: -220% 0;
+  }
+  100% {
+    background-position: 220% 0;
+  }
+}
+
+@keyframes paf-pulse-ring {
+  0% {
+    box-shadow: 0 0 0 0 rgba(242, 183, 5, 0.45);
+  }
+  70% {
+    box-shadow: 0 0 0 10px rgba(242, 183, 5, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(242, 183, 5, 0);
+  }
+}
+
+@layer utilities {
+  .animate-fade-up {
+    animation: paf-fade-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .animate-fade-in {
+    animation: paf-fade-in 0.35s ease-out both;
+  }
+
+  .animate-scale-in {
+    animation: paf-scale-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .animate-slide-down {
+    animation: paf-slide-down 0.28s ease-out both;
+  }
+
+  .animate-pulse-ring {
+    animation: paf-pulse-ring 1.6s ease-out infinite;
+  }
+
+  .stagger-1 {
+    animation-delay: 35ms;
+  }
+  .stagger-2 {
+    animation-delay: 70ms;
+  }
+  .stagger-3 {
+    animation-delay: 105ms;
+  }
+  .stagger-4 {
+    animation-delay: 140ms;
+  }
+  .stagger-5 {
+    animation-delay: 175ms;
+  }
+  .stagger-6 {
+    animation-delay: 210ms;
+  }
+  .stagger-7 {
+    animation-delay: 245ms;
+  }
+  .stagger-8 {
+    animation-delay: 280ms;
+  }
+  .stagger-9 {
+    animation-delay: 315ms;
+  }
+
+  .hover-lift {
+    transition:
+      transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 0.2s ease;
+  }
+
+  .hover-lift:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 28px -18px rgba(10, 10, 12, 0.55);
+  }
+
+  .shimmer-bar {
+    background-image: linear-gradient(
+      90deg,
+      rgba(0, 0, 0, 0) 0%,
+      rgba(0, 0, 0, 0.05) 45%,
+      rgba(0, 0, 0, 0) 100%
+    );
+    background-size: 220% 100%;
+    animation: paf-shimmer 1.6s ease-in-out infinite;
+  }
+
+  .dark .shimmer-bar {
+    background-image: linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0) 0%,
+      rgba(255, 255, 255, 0.06) 45%,
+      rgba(255, 255, 255, 0) 100%
+    );
+  }
+
+  /* Resizable EDA pane: width comes from the divider drag, but only on desktop. */
+  .eda-stream-pane {
+    width: auto;
+  }
+
+  @media (min-width: 1024px) {
+    .eda-stream-pane {
+      width: var(--paf-stream-w, 470px);
+    }
+  }
+
+  .scroll-thin {
+    scrollbar-width: thin;
+    scrollbar-color: #c9c9d2 transparent;
+  }
+
+  .scroll-thin::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  .scroll-thin::-webkit-scrollbar-thumb {
+    background-color: #d4d4dc;
+    border-radius: 999px;
+  }
+
+  .scroll-thin::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .dark .scroll-thin {
+    scrollbar-color: #2f2f38 transparent;
+  }
+
+  .dark .scroll-thin::-webkit-scrollbar-thumb {
+    background-color: #2f2f38;
   }
 }
 

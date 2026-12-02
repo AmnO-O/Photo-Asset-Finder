@@ -7,14 +7,14 @@ import { createServer as createViteServer } from 'vite';
 import { BENCHMARK_QUERIES, CURATED_GALLERY, EDA_BENCHMARK_QUERIES } from './src/data/gallery';
 import { runRetrievalPipeline } from './src/core/retrieval';
 import { runBenchmarkSuite } from './src/core/evaluate';
-import { parsePinpointAnnotationsJson, summarizeQueryDataset, type PinpointAttributionEntry } from './src/core/eda';
+import { getWordBucket, parsePinpointAnnotationsJson, type PinpointAttributionEntry } from './src/core/eda';
 import type { BenchmarkQuery, GalleryAsset, RetrievalRequest } from './src/core/types';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
-const HOST = '0.0.0.0';
+const HOST = process.env.HOST || '0.0.0.0';
 
 type PinPointAttrEntry = [string, { original_url: string; license?: string; author?: string }];
 let cachedPinpointEntries: PinPointAttrEntry[] | null = null;
@@ -36,6 +36,18 @@ function getPinpointEntries(): PinPointAttrEntry[] {
   return cachedPinpointEntries;
 }
 
+let cachedAttributionMap: Record<string, PinpointAttributionEntry> | null = null;
+
+function getAttributionMap(): Record<string, PinpointAttributionEntry> {
+  if (cachedAttributionMap) return cachedAttributionMap;
+  const map: Record<string, PinpointAttributionEntry> = {};
+  for (const [sig, info] of getPinpointEntries()) {
+    map[sig] = info;
+  }
+  cachedAttributionMap = map;
+  return map;
+}
+
 function makePoolerFromSig(sig: string): number[] {
   const vec = new Array<number>(64).fill(0.05);
   for (let i = 0; i < 64; i++) {
@@ -43,6 +55,246 @@ function makePoolerFromSig(sig: string): number[] {
     vec[i] = Number((((code * (i + 7)) % 100) / 250 + 0.05).toFixed(4));
   }
   return vec;
+}
+
+const PINPOINT_DIR = path.resolve(__dirname, 'data', 'pinpoint-dataset');
+
+interface PinpointRawRow {
+  query_id: string;
+  instruction: string;
+  sig1: string;
+  sig2: string;
+  positives: string[];
+  negatives: string[];
+  length: string;
+  category: string;
+}
+
+interface PinpointDataset {
+  source: 'local-disk' | 'bundled-sample';
+  diskFile: string | null;
+  queries: BenchmarkQuery[];
+}
+
+/** Reads the licensed PinPoint parquet without pandas being a Node dependency. */
+const PARQUET_QUERY_SCRIPT = [
+  'import json, sys, pandas as pd',
+  'df = pd.read_parquet(sys.argv[1])',
+  'def lst(v):',
+  '    if v is None:',
+  '        return []',
+  '    try:',
+  '        items = list(v)',
+  '    except TypeError:',
+  '        return []',
+  '    out = []',
+  '    for x in items:',
+  '        s = str(x)',
+  '        if s and s not in ("None", "nan"):',
+  '            out.append(s)',
+  '    return out',
+  'def txt(v):',
+  '    s = str(v)',
+  '    return "" if s in ("None", "nan") else s',
+  'rows = []',
+  'for r in df.itertuples(index=False):',
+  '    rows.append({',
+  '        "query_id": txt(getattr(r, "query_id", "")),',
+  '        "instruction": txt(getattr(r, "instruction", "")),',
+  '        "sig1": txt(getattr(r, "query_image_signature", "")),',
+  '        "sig2": txt(getattr(r, "query_image_signature2", "")),',
+  '        "positives": lst(getattr(r, "positive_candidates", None)),',
+  '        "negatives": lst(getattr(r, "negative_candidates", None)),',
+  '        "length": txt(getattr(r, "length_category", "")),',
+  '        "category": txt(getattr(r, "query_category", "")),',
+  '    })',
+  'sys.stdout.write(json.dumps(rows, separators=(",", ":")))',
+].join('\n');
+
+let cachedDataset: PinpointDataset | null = null;
+let cachedPythonBin: string | null | undefined;
+
+/** Probe for a Python interpreter that can read parquet (Windows ships `python`, not `python3`). */
+function findPythonBin(): string | null {
+  if (cachedPythonBin !== undefined) return cachedPythonBin;
+  const candidates = [process.env.PYTHON_BIN, 'python', 'python3', 'py'];
+  for (const bin of candidates) {
+    if (!bin) continue;
+    try {
+      execFileSync(bin, ['-c', 'import pandas, pyarrow; print("ok")'], {
+        encoding: 'utf-8',
+        timeout: 30000,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      cachedPythonBin = bin;
+      return bin;
+    } catch {
+      // Try the next interpreter candidate
+    }
+  }
+  cachedPythonBin = null;
+  return null;
+}
+
+function uniqStrings(values: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const value of values) {
+    const v = String(value ?? '').trim();
+    if (!v || v === 'None' || v === 'nan' || seen.has(v)) continue;
+    seen.add(v);
+    out.push(v);
+  }
+  return out;
+}
+
+/** Map one parquet row onto the shared BenchmarkQuery shape. */
+function toPinpointQuery(row: PinpointRawRow): BenchmarkQuery | null {
+  const instruction = String(row.instruction ?? '').trim();
+  const referenceIds = uniqStrings([row.sig1, row.sig2]);
+  const positiveIds = uniqStrings(row.positives).slice(0, 18);
+  const negativeIds = uniqStrings(row.negatives).slice(0, 9);
+  if (!instruction || referenceIds.length === 0 || positiveIds.length === 0) return null;
+
+  const group = row.category?.trim() || 'PinPoint';
+  return {
+    queryId: row.query_id || `query_${referenceIds[0].slice(0, 6)}`,
+    protocol: 'pinpoint',
+    referenceIds,
+    instruction,
+    positiveIds,
+    negativeIds: negativeIds.length > 0 ? negativeIds : undefined,
+    subsetIds: uniqStrings([...referenceIds, ...positiveIds, ...negativeIds]),
+    group,
+    category: group,
+  };
+}
+
+function loadParquetQueries(parquetPath: string): BenchmarkQuery[] {
+  const bin = findPythonBin();
+  if (!bin) throw new Error('No Python interpreter with pandas + pyarrow found');
+  const stdout = execFileSync(bin, ['-c', PARQUET_QUERY_SCRIPT, parquetPath], {
+    encoding: 'utf-8',
+    maxBuffer: 128 * 1024 * 1024,
+    timeout: 180000,
+    env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+  });
+  const rows = JSON.parse(stdout) as PinpointRawRow[];
+  return rows.map(toPinpointQuery).filter((q): q is BenchmarkQuery => Boolean(q));
+}
+
+/** Load the real data/pinpoint-dataset once, then serve slices from memory. */
+function getPinpointDataset(): PinpointDataset {
+  if (cachedDataset) return cachedDataset;
+
+  const parquetPath = path.join(PINPOINT_DIR, 'pinpoint_licensed.parquet');
+  if (fs.existsSync(parquetPath)) {
+    try {
+      const queries = loadParquetQueries(parquetPath);
+      if (queries.length > 0) {
+        cachedDataset = { source: 'local-disk', diskFile: 'pinpoint_licensed.parquet', queries };
+        return cachedDataset;
+      }
+    } catch (err) {
+      console.warn(
+        `[pinpoint] Could not read ${parquetPath}: ${err instanceof Error ? err.message : String(err)}`
+      );
+    }
+  }
+
+  const attributionMap = getAttributionMap();
+  for (const filename of ['pinpoint_sample.json', 'annotations.json', 'test.json', 'queries.json']) {
+    const full = path.join(PINPOINT_DIR, filename);
+    if (!fs.existsSync(full)) continue;
+    try {
+      const raw = JSON.parse(fs.readFileSync(full, 'utf-8'));
+      const parsed = parsePinpointAnnotationsJson(raw, CURATED_GALLERY, attributionMap);
+      if (parsed.queries.length > 0) {
+        cachedDataset = { source: 'local-disk', diskFile: filename, queries: parsed.queries };
+        return cachedDataset;
+      }
+    } catch {
+      // Try the next candidate file
+    }
+  }
+
+  cachedDataset = { source: 'bundled-sample', diskFile: null, queries: EDA_BENCHMARK_QUERIES };
+  return cachedDataset;
+}
+
+/** Resolve a PinPoint signature to a remote image URL (Flickr attribution first, Pinterest CDN second). */
+function pinpointImageUrl(sig: string, attributionMap: Record<string, PinpointAttributionEntry>): string {
+  const original = attributionMap[sig]?.original_url;
+  if (original) return original;
+  return `https://i.pinimg.com/736x/${sig.slice(0, 2)}/${sig.slice(2, 4)}/${sig.slice(4, 6)}/${sig}.jpg`;
+}
+
+/** Build gallery assets for every image referenced by the queries on one page. */
+function buildPinpointAssets(queries: BenchmarkQuery[]): GalleryAsset[] {
+  const attributionMap = getAttributionMap();
+  const ids = new Set<string>();
+  for (const query of queries) {
+    for (const id of [...query.referenceIds, ...query.positiveIds, ...(query.negativeIds ?? [])]) {
+      ids.add(id);
+    }
+  }
+
+  return Array.from(ids).map((sig) => {
+    const info = attributionMap[sig];
+    const author = info?.author?.trim();
+    return {
+      id: sig,
+      title: `PinPoint ${sig.slice(0, 8)}`,
+      collection: 'PinPoint Dataset',
+      year: '2026',
+      medium: info?.license ? `Flickr ${info.license.split('/').pop()}` : 'Remote CDN',
+      dimensions: 'Remote URL',
+      lighting: 'PinPoint Query Image',
+      palette: author ? `by ${author}` : 'PinPoint Dataset',
+      tags: ['pinpoint', 'flickr', ...(author ? [author.toLowerCase()] : [])],
+      kind: 'photo',
+      imageUrl: pinpointImageUrl(sig, attributionMap),
+      poolerOutput: makePoolerFromSig(sig),
+    };
+  });
+}
+
+function summarizeQuerySlice(queries: BenchmarkQuery[]) {
+  const groupCounts = new Map<string, number>();
+  const categoryCounts = new Map<string, number>();
+  let singleRefCount = 0;
+  let multiRefCount = 0;
+  let totalWords = 0;
+  const bucketCounts = { short: 0, medium: 0, long: 0 };
+
+  for (const query of queries) {
+    groupCounts.set(query.group, (groupCounts.get(query.group) ?? 0) + 1);
+    const category = query.category ?? query.group;
+    categoryCounts.set(category, (categoryCounts.get(category) ?? 0) + 1);
+    if (query.referenceIds.length >= 2) multiRefCount += 1;
+    else singleRefCount += 1;
+    totalWords += query.instruction.trim().split(/\s+/).filter(Boolean).length;
+    bucketCounts[getWordBucket(query.instruction)] += 1;
+  }
+
+  const toBuckets = (map: Map<string, number>) =>
+    Array.from(map.entries())
+      .map(([key, count]) => ({ key, label: key, count }))
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+
+  return {
+    totalQueries: queries.length,
+    singleRefCount,
+    multiRefCount,
+    avgInstructionWords: queries.length > 0 ? totalWords / queries.length : 0,
+    groups: toBuckets(groupCounts),
+    categories: toBuckets(categoryCounts),
+    wordBuckets: [
+      { key: 'short', label: '1–4 words', count: bucketCounts.short },
+      { key: 'medium', label: '5–8 words', count: bucketCounts.medium },
+      { key: 'long', label: '9+ words', count: bucketCounts.long },
+    ],
+  };
 }
 
 function isValidExternalUrl(rawUrl: string): boolean {
@@ -70,14 +322,6 @@ async function startServer() {
   app.get('/api/assets', (_req, res) => {
     res.json({ assets: CURATED_GALLERY });
   });
-
-function getAttributionMap(): Record<string, PinpointAttributionEntry> {
-  const map: Record<string, PinpointAttributionEntry> = {};
-  for (const [sig, info] of getPinpointEntries()) {
-    map[sig] = info;
-  }
-  return map;
-}
 
   app.get('/api/pinpoint-assets', (req, res) => {
     try {
@@ -115,76 +359,47 @@ function getAttributionMap(): Record<string, PinpointAttributionEntry> {
     }
   });
 
-  app.get('/api/pinpoint-eda', (_req, res) => {
+  app.get('/api/pinpoint-eda', (req, res) => {
     try {
-      const dataDir = path.resolve(__dirname, 'data', 'pinpoint-dataset');
-      const entries = getPinpointEntries();
-      const attributionMap = getAttributionMap();
-      const candidateFiles = ['pinpoint_sample.json', 'annotations.json', 'test.json', 'queries.json', 'pinpoint_licensed.json'];
-      let diskFileFound: string | null = null;
-      let diskQueries: BenchmarkQuery[] = [];
-      let diskAssets: GalleryAsset[] = [];
+      const dataset = getPinpointDataset();
+      const limit = Math.min(24, Math.max(1, Number(req.query.limit ?? 9) || 9));
+      const requestedOffset = Math.max(0, Number(req.query.offset ?? 0) || 0);
 
-      if (fs.existsSync(dataDir)) {
-        for (const filename of candidateFiles) {
-          const full = path.join(dataDir, filename);
-          if (fs.existsSync(full)) {
-            const raw = JSON.parse(fs.readFileSync(full, 'utf-8'));
-            const parsed = parsePinpointAnnotationsJson(raw, CURATED_GALLERY, attributionMap);
-            diskQueries = parsed.queries;
-            diskAssets = parsed.newAssets;
-            diskFileFound = filename;
-            break;
-          }
+      const searchTerm = String(req.query.q ?? '').trim().toLowerCase();
+      const groupFilter = String(req.query.group ?? 'All');
+      const lengthFilter = String(req.query.length ?? 'all');
+      const refsFilter = String(req.query.refs ?? 'all');
+
+      const filtered = dataset.queries.filter((query) => {
+        if (groupFilter !== 'All' && query.group !== groupFilter) return false;
+        if (lengthFilter !== 'all' && getWordBucket(query.instruction) !== lengthFilter) return false;
+        if (refsFilter === '1' && query.referenceIds.length !== 1) return false;
+        if (refsFilter === '2' && query.referenceIds.length < 2) return false;
+        if (searchTerm) {
+          const haystack = `${query.queryId} ${query.instruction} ${query.group}`.toLowerCase();
+          if (!haystack.includes(searchTerm)) return false;
         }
+        return true;
+      });
 
-        // Also inspect pinpoint_licensed.parquet via Python/pandas when present locally (zero image downloading)
-        if (!diskFileFound) {
-          const parquetPath = path.join(dataDir, 'pinpoint_licensed.parquet');
-          if (fs.existsSync(parquetPath)) {
-            try {
-              const pyScript = [
-                'import json, sys, pandas as pd',
-                'df = pd.read_parquet(sys.argv[1]).head(250)',
-                'rows = []',
-                'for _, r in df.iterrows():',
-                '  rows.append({',
-                '    "query_id": str(r.get("query_id", "")),',
-                '    "instruction": str(r.get("instruction", "")),',
-                '    "query_image_signature": None if pd.isna(r.get("query_image_signature")) else str(r.get("query_image_signature")),',
-                '    "query_image_signature2": None if pd.isna(r.get("query_image_signature2")) else str(r.get("query_image_signature2")),',
-                '    "positive_candidates": [str(x) for x in (r.get("positive_candidates") if r.get("positive_candidates") is not None else []) if x],',
-                '    "negative_candidates": [str(x) for x in (r.get("negative_candidates") if r.get("negative_candidates") is not None else []) if x],',
-                '    "query_category": str(r.get("query_category", r.get("category", "PinPoint")))',
-                '  })',
-                'print(json.dumps(rows))',
-              ].join('\n');
-              const stdout = execFileSync('python3', ['-c', pyScript, parquetPath], {
-                encoding: 'utf-8',
-                maxBuffer: 25 * 1024 * 1024,
-              });
-              const rows = JSON.parse(stdout);
-              const parsed = parsePinpointAnnotationsJson(rows, CURATED_GALLERY, attributionMap);
-              diskQueries = parsed.queries;
-              diskAssets = parsed.newAssets;
-              diskFileFound = 'pinpoint_licensed.parquet';
-            } catch {
-              // Fall back cleanly if python3/pandas is unavailable
-            }
-          }
-        }
-      }
-
-      const queries = diskQueries.length > 0 ? diskQueries : EDA_BENCHMARK_QUERIES;
-      const assets = diskAssets.length > 0 ? [...CURATED_GALLERY, ...diskAssets] : CURATED_GALLERY;
+      const pageCount = Math.max(1, Math.ceil(filtered.length / limit));
+      const pageIndex = Math.min(pageCount - 1, Math.floor(requestedOffset / limit));
+      const offset = pageIndex * limit;
+      const queries = filtered.slice(offset, offset + limit);
 
       res.json({
-        source: diskFileFound ? 'local-disk' : 'bundled-sample',
-        diskFile: diskFileFound,
-        attributionCount: entries.length,
+        source: dataset.source,
+        diskFile: dataset.diskFile,
+        attributionCount: getPinpointEntries().length,
         queries,
-        extraAssets: diskAssets,
-        summary: summarizeQueryDataset(queries, assets),
+        assets: buildPinpointAssets(queries),
+        offset,
+        limit,
+        pageIndex,
+        pageCount,
+        total: filtered.length,
+        datasetTotal: dataset.queries.length,
+        summary: summarizeQuerySlice(filtered),
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to inspect PinPoint EDA dataset';

@@ -66,7 +66,7 @@ export function TopBar({
                 {isActive && (
                   <span
                     aria-hidden="true"
-                    className="absolute inset-x-0 -bottom-[15px] h-[2px] bg-[#D99B00] dark:bg-[#F2B705]"
+                    className="animate-fade-in absolute inset-x-0 -bottom-[15px] h-[2px] rounded-full bg-[#D99B00] dark:bg-[#F2B705]"
                   />
                 )}
               </button>
@@ -117,7 +117,7 @@ export function TopBar({
       {mobileOpen && (
         <nav
           aria-label="Mobile navigation"
-          className="border-t border-[#E0E0E7] bg-white px-4 py-3 md:hidden dark:border-[#24242C] dark:bg-[#131317]"
+          className="animate-slide-down border-t border-[#E0E0E7] bg-white px-4 py-3 md:hidden dark:border-[#24242C] dark:bg-[#131317]"
         >
           <div className="flex flex-col gap-1">
             {NAV_ITEMS.map((item) => {

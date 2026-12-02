@@ -144,7 +144,7 @@ export function GalleryView({
 
   return (
     <div className="mx-auto max-w-[1440px] space-y-8 px-6 py-8">
-      <div className="flex flex-col justify-between gap-6 border-b border-[#E0E0E7] pb-6 md:flex-row md:items-end dark:border-[#24242C]">
+      <div className="flex animate-fade-up flex-col justify-between gap-6 border-b border-[#E0E0E7] pb-6 md:flex-row md:items-end dark:border-[#24242C]">
         <div>
           <h1 className="font-['Outfit'] text-3xl font-semibold tracking-tight text-[#111114] dark:text-[#F4F4F6]">
             Indexed Asset Pool
@@ -256,14 +256,18 @@ export function GalleryView({
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-x-6 gap-y-8 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {displayedAssets.map((asset) => {
+          {displayedAssets.map((asset, index) => {
             const isRef = referenceIds.includes(asset.id);
             return (
-              <article key={asset.id} className="group space-y-3">
+              <article
+                key={asset.id}
+                className="group hover-lift animate-fade-up space-y-3"
+                style={{ animationDelay: `${Math.min(index, 12) * 35}ms` }}
+              >
                 <button
                   type="button"
                   onClick={() => onInspectAsset(asset)}
-                  className="block w-full overflow-hidden border border-[#D4D4DC] bg-white transition-colors group-hover:border-[#9A6700] dark:border-[#24242C] dark:bg-[#131317] dark:group-hover:border-[#F2B705]/70"
+                  className="block w-full overflow-hidden border border-[#D4D4DC] bg-white transition-colors duration-300 group-hover:border-[#9A6700] group-hover:shadow-lg dark:border-[#24242C] dark:bg-[#131317] dark:group-hover:border-[#F2B705]/70"
                 >
                   <AssetVisual asset={asset} className="aspect-[4/3] w-full" />
                 </button>

@@ -148,8 +148,19 @@ function StudyPlateSvg({ variant, title }: { variant: NonNullable<GalleryAsset['
   );
 }
 
+/** PinPoint signatures (32 hex chars) also resolve on the Pinterest CDN. */
+function pinUrlForSignature(signature: string): string | null {
+  const clean = signature.trim();
+  if (!/^[0-9a-f]{32}$/i.test(clean)) return null;
+  return `https://i.pinimg.com/736x/${clean.slice(0, 2)}/${clean.slice(2, 4)}/${clean.slice(4, 6)}/${clean}.jpg`;
+}
+
 export function AssetVisual({ asset, className = '', priority = false }: AssetVisualProps) {
   const [imgFailed, setImgFailed] = useState(false);
+  const [useMirror, setUseMirror] = useState(false);
+
+  const mirrorUrl = asset.imageUrl ? pinUrlForSignature(asset.id) : null;
+  const resolvedSrc = useMirror && mirrorUrl ? mirrorUrl : asset.imageUrl;
 
   if (asset.kind === 'plate' && asset.plateVariant) {
     return (
@@ -159,7 +170,7 @@ export function AssetVisual({ asset, className = '', priority = false }: AssetVi
     );
   }
 
-  if (!asset.imageUrl || imgFailed) {
+  if (!resolvedSrc || imgFailed) {
     return (
       <div
         className={`flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#ECECF0] to-[#E2E2E8] p-4 text-center dark:from-[#16161B] dark:to-[#0D0D10] ${className}`}
@@ -173,11 +184,18 @@ export function AssetVisual({ asset, className = '', priority = false }: AssetVi
   return (
     <div className={`relative overflow-hidden bg-[#ECECF0] dark:bg-[#131317] ${className}`}>
       <img
-        src={asset.imageUrl}
+        src={resolvedSrc}
         alt={asset.title}
         referrerPolicy="no-referrer"
         loading={priority ? 'eager' : 'lazy'}
-        onError={() => setImgFailed(true)}
+        onError={() => {
+          // Flickr rate-limits bulk hotlinks (HTTP 429); retry once through the CDN mirror.
+          if (!useMirror && mirrorUrl && mirrorUrl !== asset.imageUrl) {
+            setUseMirror(true);
+          } else {
+            setImgFailed(true);
+          }
+        }}
         className="h-full w-full scale-[1.02] object-cover transition-transform duration-200 ease-out group-hover:scale-[1.04]"
       />
     </div>

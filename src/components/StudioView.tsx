@@ -136,7 +136,7 @@ export function StudioView({
     <div className="mx-auto max-w-[1440px] px-6 py-8">
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
         {/* Left Query Workbench Rail */}
-        <aside className="space-y-6 border border-[#E0E0E7] bg-white p-6 lg:col-span-4 lg:self-start dark:border-[#24242C] dark:bg-[#131317]">
+        <aside className="animate-fade-up space-y-6 border border-[#E0E0E7] bg-white p-6 lg:col-span-4 lg:self-start dark:border-[#24242C] dark:bg-[#131317]">
           <div>
             <h1 className="font-['Outfit'] text-2xl font-semibold tracking-tight text-[#111114] dark:text-[#F4F4F6]">
               Composed Retrieval Studio
@@ -604,12 +604,16 @@ export function StudioView({
               data-testid="results-grid"
               className="grid grid-cols-1 gap-x-6 gap-y-8 sm:grid-cols-2 xl:grid-cols-3"
             >
-              {displayedMatches.map((match) => {
+              {displayedMatches.map((match, index) => {
                 const delta = rankDeltas.get(match.asset.id) ?? 0;
                 const isPositive = posSet?.has(match.asset.id) ?? false;
                 const isHardNeg = negSet?.has(match.asset.id) ?? false;
                 return (
-                  <article key={match.asset.id} className="group flex flex-col justify-between space-y-3">
+                  <article
+                    key={match.asset.id}
+                    className="group animate-fade-up flex flex-col justify-between space-y-3"
+                    style={{ animationDelay: `${Math.min(index, 12) * 35}ms` }}
+                  >
                     <button
                       type="button"
                       onClick={() => onInspectMatch(match)}
