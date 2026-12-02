@@ -1,12 +1,14 @@
 import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createServer as createViteServer } from 'vite';
-import { BENCHMARK_QUERIES, CURATED_GALLERY } from './src/data/gallery';
+import { BENCHMARK_QUERIES, CURATED_GALLERY, EDA_BENCHMARK_QUERIES } from './src/data/gallery';
 import { runRetrievalPipeline } from './src/core/retrieval';
 import { runBenchmarkSuite } from './src/core/evaluate';
-import type { GalleryAsset, RetrievalRequest } from './src/core/types';
+import { parsePinpointAnnotationsJson, summarizeQueryDataset, type PinpointAttributionEntry } from './src/core/eda';
+import type { BenchmarkQuery, GalleryAsset, RetrievalRequest } from './src/core/types';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -69,11 +71,22 @@ async function startServer() {
     res.json({ assets: CURATED_GALLERY });
   });
 
+function getAttributionMap(): Record<string, PinpointAttributionEntry> {
+  const map: Record<string, PinpointAttributionEntry> = {};
+  for (const [sig, info] of getPinpointEntries()) {
+    map[sig] = info;
+  }
+  return map;
+}
+
   app.get('/api/pinpoint-assets', (req, res) => {
     try {
+      const loadAll = req.query.all === 'true' || req.query.all === '1';
       const offset = Math.max(0, Number(req.query.offset ?? 0) || 0);
-      const limit = Math.min(50, Math.max(1, Number(req.query.limit ?? 12) || 12));
       const entries = getPinpointEntries();
+      const limit = loadAll
+        ? Math.max(1, entries.length - offset)
+        : Math.min(500, Math.max(1, Number(req.query.limit ?? 24) || 24));
       const slice = entries.slice(offset, offset + limit);
       const assets: GalleryAsset[] = slice.map(([sig, info]) => ({
         id: sig,
@@ -98,6 +111,83 @@ async function startServer() {
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to load PinPoint assets';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.get('/api/pinpoint-eda', (_req, res) => {
+    try {
+      const dataDir = path.resolve(__dirname, 'data', 'pinpoint-dataset');
+      const entries = getPinpointEntries();
+      const attributionMap = getAttributionMap();
+      const candidateFiles = ['pinpoint_sample.json', 'annotations.json', 'test.json', 'queries.json', 'pinpoint_licensed.json'];
+      let diskFileFound: string | null = null;
+      let diskQueries: BenchmarkQuery[] = [];
+      let diskAssets: GalleryAsset[] = [];
+
+      if (fs.existsSync(dataDir)) {
+        for (const filename of candidateFiles) {
+          const full = path.join(dataDir, filename);
+          if (fs.existsSync(full)) {
+            const raw = JSON.parse(fs.readFileSync(full, 'utf-8'));
+            const parsed = parsePinpointAnnotationsJson(raw, CURATED_GALLERY, attributionMap);
+            diskQueries = parsed.queries;
+            diskAssets = parsed.newAssets;
+            diskFileFound = filename;
+            break;
+          }
+        }
+
+        // Also inspect pinpoint_licensed.parquet via Python/pandas when present locally (zero image downloading)
+        if (!diskFileFound) {
+          const parquetPath = path.join(dataDir, 'pinpoint_licensed.parquet');
+          if (fs.existsSync(parquetPath)) {
+            try {
+              const pyScript = [
+                'import json, sys, pandas as pd',
+                'df = pd.read_parquet(sys.argv[1]).head(250)',
+                'rows = []',
+                'for _, r in df.iterrows():',
+                '  rows.append({',
+                '    "query_id": str(r.get("query_id", "")),',
+                '    "instruction": str(r.get("instruction", "")),',
+                '    "query_image_signature": None if pd.isna(r.get("query_image_signature")) else str(r.get("query_image_signature")),',
+                '    "query_image_signature2": None if pd.isna(r.get("query_image_signature2")) else str(r.get("query_image_signature2")),',
+                '    "positive_candidates": [str(x) for x in (r.get("positive_candidates") if r.get("positive_candidates") is not None else []) if x],',
+                '    "negative_candidates": [str(x) for x in (r.get("negative_candidates") if r.get("negative_candidates") is not None else []) if x],',
+                '    "query_category": str(r.get("query_category", r.get("category", "PinPoint")))',
+                '  })',
+                'print(json.dumps(rows))',
+              ].join('\n');
+              const stdout = execFileSync('python3', ['-c', pyScript, parquetPath], {
+                encoding: 'utf-8',
+                maxBuffer: 25 * 1024 * 1024,
+              });
+              const rows = JSON.parse(stdout);
+              const parsed = parsePinpointAnnotationsJson(rows, CURATED_GALLERY, attributionMap);
+              diskQueries = parsed.queries;
+              diskAssets = parsed.newAssets;
+              diskFileFound = 'pinpoint_licensed.parquet';
+            } catch {
+              // Fall back cleanly if python3/pandas is unavailable
+            }
+          }
+        }
+      }
+
+      const queries = diskQueries.length > 0 ? diskQueries : EDA_BENCHMARK_QUERIES;
+      const assets = diskAssets.length > 0 ? [...CURATED_GALLERY, ...diskAssets] : CURATED_GALLERY;
+
+      res.json({
+        source: diskFileFound ? 'local-disk' : 'bundled-sample',
+        diskFile: diskFileFound,
+        attributionCount: entries.length,
+        queries,
+        extraAssets: diskAssets,
+        summary: summarizeQueryDataset(queries, assets),
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to inspect PinPoint EDA dataset';
       res.status(500).json({ error: message });
     }
   });

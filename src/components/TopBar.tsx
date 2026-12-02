@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Menu, Moon, Sun, X } from 'lucide-react';
 
-export type ActiveTab = 'studio' | 'gallery' | 'benchmarks' | 'pipeline';
+export type ActiveTab = 'studio' | 'eda' | 'gallery' | 'benchmarks' | 'pipeline';
 export type ThemeMode = 'light' | 'dark';
 
 interface TopBarProps {
@@ -14,6 +14,7 @@ interface TopBarProps {
 
 const NAV_ITEMS: Array<{ id: ActiveTab; label: string }> = [
   { id: 'studio', label: 'Studio' },
+  { id: 'eda', label: 'EDA' },
   { id: 'gallery', label: 'Gallery' },
   { id: 'benchmarks', label: 'Benchmarks' },
   { id: 'pipeline', label: 'Pipeline' },

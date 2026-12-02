@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { X, Search, SlidersHorizontal, ArrowUpRight, Upload } from 'lucide-react';
 import type {
+  BenchmarkQuery,
   FusionPolicy,
   GalleryAsset,
   PresetQuery,
@@ -8,6 +9,7 @@ import type {
   RetrievalMode,
   RetrievalResponse,
 } from '../core/types';
+import { computeStage1RankDeltas } from '../core/eda';
 import { AssetVisual } from './AssetVisual';
 
 interface StudioViewProps {
@@ -39,6 +41,10 @@ interface StudioViewProps {
   onApplyPreset: (preset: PresetQuery) => void;
   onRunRetrieve: () => void;
   onInspectMatch: (match: RankedMatch) => void;
+  activeBenchmark?: BenchmarkQuery | null;
+  onClearBenchmark?: () => void;
+  topKChoice?: 5 | 10 | 20 | 'all';
+  onChangeTopKChoice?: (k: 5 | 10 | 20 | 'all') => void;
 }
 
 export function StudioView({
@@ -70,6 +76,10 @@ export function StudioView({
   onApplyPreset,
   onRunRetrieve,
   onInspectMatch,
+  activeBenchmark = null,
+  onClearBenchmark,
+  topKChoice = 'all',
+  onChangeTopKChoice,
 }: StudioViewProps) {
   const refUploadInput0 = useRef<HTMLInputElement>(null);
   const refUploadInput1 = useRef<HTMLInputElement>(null);
@@ -78,6 +88,34 @@ export function StudioView({
   const assetMap = new Map(gallery.map((a) => [a.id, a]));
   const ref1 = referenceIds[0] ? assetMap.get(referenceIds[0]) ?? null : null;
   const ref2 = referenceIds[1] ? assetMap.get(referenceIds[1]) ?? null : null;
+
+  const allMatches = results?.matches ?? [];
+  const displayedMatches =
+    topKChoice === 'all' ? allMatches : allMatches.slice(0, topKChoice);
+  const kCutoff = topKChoice === 'all' ? allMatches.length : topKChoice;
+
+  const rankDeltas = results ? computeStage1RankDeltas(allMatches) : new Map<string, number>();
+  const fullRankById = new Map(allMatches.map((m) => [m.asset.id, m.rank]));
+  const posSet = activeBenchmark ? new Set(activeBenchmark.positiveIds) : null;
+  const negSet = activeBenchmark?.negativeIds ? new Set(activeBenchmark.negativeIds) : null;
+
+  const evalSummary = (() => {
+    if (!activeBenchmark || !results || !posSet) return null;
+    const rankedIds = allMatches.map((m) => m.asset.id);
+    const firstPosIdx = rankedIds.findIndex((id) => posSet.has(id));
+    const sliceIds = displayedMatches.map((m) => m.asset.id);
+    const hitsInSlice = sliceIds.filter((id) => posSet.has(id)).length;
+    const uniquePosCount = Math.max(1, posSet.size);
+    return {
+      hitAt1: firstPosIdx === 0,
+      firstRank: firstPosIdx >= 0 ? firstPosIdx + 1 : null,
+      rr: firstPosIdx >= 0 ? 1 / (firstPosIdx + 1) : 0,
+      hitsInSlice,
+      totalPositives: posSet.size,
+      recallAtK: hitsInSlice / uniquePosCount,
+      precisionAtK: sliceIds.length > 0 ? hitsInSlice / sliceIds.length : 0,
+    };
+  })();
 
   const canSubmit =
     mode === 'text'
@@ -400,7 +438,7 @@ export function StudioView({
               <p className="mt-1 text-xs text-[#686875] dark:text-[#9CA3AF]">
                 {results ? (
                   <span className="font-mono tabular-nums">
-                    {results.matches.length} matches from {results.galleryCount} indexed plates ·{' '}
+                    Showing {displayedMatches.length} of {results.matches.length} candidates ({results.galleryCount} indexed) ·{' '}
                     {results.latencyMs.toFixed(1)} ms · {results.mode}
                     {results.mode !== 'text' && referenceIds.length === 2 ? ` · ${results.fusion}` : ''}
                   </span>
@@ -409,7 +447,138 @@ export function StudioView({
                 )}
               </p>
             </div>
+
+            {onChangeTopKChoice && (
+              <div
+                role="group"
+                aria-label="Top-K result cutoff"
+                className="flex items-center gap-1 rounded border border-[#E0E0E7] bg-[#ECECF0] p-1 dark:border-[#24242C] dark:bg-[#131317]"
+              >
+                {([5, 10, 20, 'all'] as const).map((choice) => {
+                  const active = topKChoice === choice;
+                  return (
+                    <button
+                      key={String(choice)}
+                      type="button"
+                      onClick={() => onChangeTopKChoice(choice)}
+                      className={`whitespace-nowrap rounded px-2.5 py-1 font-mono text-xs transition-colors ${
+                        active
+                          ? 'bg-[#F2B705] font-semibold text-[#0A0A0C]'
+                          : 'text-[#686875] hover:text-[#111114] dark:text-[#9CA3AF] dark:hover:text-[#F4F4F6]'
+                      }`}
+                    >
+                      {choice === 'all' ? 'All' : `Top ${choice}`}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
+
+          {activeBenchmark && (
+            <div
+              data-testid="active-benchmark-bar"
+              className="space-y-4 border border-[#E0E0E7] bg-white p-4 dark:border-[#24242C] dark:bg-[#131317]"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="flex flex-wrap items-center gap-2 font-mono tabular-nums text-[#4B4B57] dark:text-[#D4D4D8]">
+                  <span className="font-semibold text-[#111114] dark:text-[#F4F4F6]">
+                    Evaluating {activeBenchmark.queryId}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>{activeBenchmark.group}</span>
+                  {evalSummary && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span
+                        className={
+                          evalSummary.hitsInSlice > 0
+                            ? 'font-semibold text-[#15803D] dark:text-[#4ADE80]'
+                            : 'font-semibold text-[#B45309] dark:text-[#FBBF24]'
+                        }
+                      >
+                        {evalSummary.hitsInSlice}/{evalSummary.totalPositives} GT in Top {kCutoff}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>Recall@{kCutoff} {(evalSummary.recallAtK * 100).toFixed(0)}%</span>
+                      <span aria-hidden="true">·</span>
+                      <span>P@{kCutoff} {(evalSummary.precisionAtK * 100).toFixed(0)}%</span>
+                      <span aria-hidden="true">·</span>
+                      <span>MRR {evalSummary.rr.toFixed(2)}</span>
+                    </>
+                  )}
+                </div>
+                {onClearBenchmark && (
+                  <button
+                    type="button"
+                    onClick={onClearBenchmark}
+                    className="text-xs font-medium text-[#686875] underline underline-offset-4 transition-colors hover:text-[#111114] dark:text-[#9CA3AF] dark:hover:text-[#F4F4F6]"
+                  >
+                    Clear evaluation
+                  </button>
+                )}
+              </div>
+
+              {/* Ground Truth Positives Strip */}
+              <div className="space-y-2 border-t border-[#E0E0E7] pt-3 dark:border-[#24242C]">
+                <p className="text-xs font-medium text-[#15803D] dark:text-[#4ADE80]">
+                  Ground Truth Targets ({activeBenchmark.positiveIds.length})
+                </p>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-5">
+                  {Array.from(new Set(activeBenchmark.positiveIds)).map((posId) => {
+                    const posAsset = assetMap.get(posId);
+                    if (!posAsset) return null;
+                    const achievedRank = fullRankById.get(posId) ?? null;
+                    const inTopK = achievedRank !== null && achievedRank <= kCutoff;
+                    const matchObj = allMatches.find((m) => m.asset.id === posId) ?? null;
+                    return (
+                      <button
+                        key={posId}
+                        type="button"
+                        onClick={() =>
+                          onInspectMatch(
+                            matchObj ?? {
+                              asset: posAsset,
+                              rank: achievedRank ?? 0,
+                              stage1Score: 0,
+                              stage2Score: 0,
+                              fusedScore: 0,
+                              visualAffinity: 0,
+                              textAlignment: 0,
+                              matchedTerms: [],
+                            }
+                          )
+                        }
+                        className={`overflow-hidden border bg-[#F6F6F8] text-left transition-colors dark:bg-[#0A0A0C] ${
+                          inTopK
+                            ? 'border-[#15803D] dark:border-[#4ADE80]/70'
+                            : 'border-[#B45309]/70 dark:border-[#FBBF24]/70'
+                        }`}
+                      >
+                        <AssetVisual asset={posAsset} className="aspect-[4/3] w-full" />
+                        <div className="space-y-0.5 p-2">
+                          <p className="truncate text-[11px] font-medium text-[#111114] dark:text-[#F4F4F6]">
+                            {posAsset.title}
+                          </p>
+                          <p
+                            className={`font-mono text-[10px] tabular-nums ${
+                              inTopK
+                                ? 'text-[#15803D] dark:text-[#4ADE80]'
+                                : 'text-[#B45309] dark:text-[#FBBF24]'
+                            }`}
+                          >
+                            {achievedRank !== null
+                              ? `Rank #${String(achievedRank).padStart(2, '0')} · ${inTopK ? `In Top ${kCutoff}` : `Outside Top ${kCutoff}`}`
+                              : 'Outside active filter'}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
 
           {error && (
             <div
@@ -430,67 +599,98 @@ export function StudioView({
                 </div>
               ))}
             </div>
-          ) : results && results.matches.length > 0 ? (
+          ) : displayedMatches.length > 0 ? (
             <div
               data-testid="results-grid"
               className="grid grid-cols-1 gap-x-6 gap-y-8 sm:grid-cols-2 xl:grid-cols-3"
             >
-              {results.matches.map((match) => (
-                <article key={match.asset.id} className="group flex flex-col justify-between space-y-3">
-                  <button
-                    type="button"
-                    onClick={() => onInspectMatch(match)}
-                    className="block w-full overflow-hidden border border-[#D4D4DC] bg-white text-left transition-colors duration-150 group-hover:border-[#9A6700] focus-visible:outline-2 focus-visible:outline-[#F2B705] dark:border-[#24242C] dark:bg-[#131317] dark:group-hover:border-[#F2B705]/70"
-                  >
-                    <AssetVisual asset={match.asset} className="aspect-[4/3] w-full" />
-                  </button>
+              {displayedMatches.map((match) => {
+                const delta = rankDeltas.get(match.asset.id) ?? 0;
+                const isPositive = posSet?.has(match.asset.id) ?? false;
+                const isHardNeg = negSet?.has(match.asset.id) ?? false;
+                return (
+                  <article key={match.asset.id} className="group flex flex-col justify-between space-y-3">
+                    <button
+                      type="button"
+                      onClick={() => onInspectMatch(match)}
+                      className={`block w-full overflow-hidden border bg-white text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-[#F2B705] dark:bg-[#131317] ${
+                        isPositive
+                          ? 'border-[#15803D] dark:border-[#4ADE80]/70'
+                          : 'border-[#D4D4DC] group-hover:border-[#9A6700] dark:border-[#24242C] dark:group-hover:border-[#F2B705]/70'
+                      }`}
+                    >
+                      <AssetVisual asset={match.asset} className="aspect-[4/3] w-full" />
+                    </button>
 
-                  <div className="space-y-1.5">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <h3 className="truncate text-sm font-medium text-[#111114] dark:text-[#F4F4F6]">
-                        <button
-                          type="button"
-                          onClick={() => onInspectMatch(match)}
-                          className="text-left hover:text-[#9A6700] focus-visible:outline-2 focus-visible:outline-[#F2B705] dark:hover:text-[#F2B705]"
-                        >
-                          {match.asset.title}
-                        </button>
-                      </h3>
-                      <span className="shrink-0 font-mono text-xs tabular-nums text-[#9A6700] dark:text-[#F2B705]">
-                        #{String(match.rank).padStart(2, '0')}
-                      </span>
-                    </div>
+                    <div className="space-y-1.5">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <h3 className="truncate text-sm font-medium text-[#111114] dark:text-[#F4F4F6]">
+                          <button
+                            type="button"
+                            onClick={() => onInspectMatch(match)}
+                            className="text-left hover:text-[#9A6700] focus-visible:outline-2 focus-visible:outline-[#F2B705] dark:hover:text-[#F2B705]"
+                          >
+                            {match.asset.title}
+                          </button>
+                        </h3>
+                        <span className="shrink-0 font-mono text-xs tabular-nums text-[#9A6700] dark:text-[#F2B705]">
+                          #{String(match.rank).padStart(2, '0')}
+                          {delta !== 0 && (
+                            <span
+                              className={`ml-1.5 text-[11px] ${
+                                delta > 0
+                                  ? 'text-[#15803D] dark:text-[#4ADE80]'
+                                  : 'text-[#B45309] dark:text-[#FBBF24]'
+                              }`}
+                              title="Rank movement from Stage 1 to Fused Rerank"
+                            >
+                              {delta > 0 ? `↑${delta}` : `↓${Math.abs(delta)}`}
+                            </span>
+                          )}
+                        </span>
+                      </div>
 
-                    <p className="truncate text-xs text-[#686875] dark:text-[#9CA3AF]">
-                      {match.asset.collection} <span aria-hidden="true">·</span> {match.asset.lighting}
-                    </p>
+                      <p className="truncate text-xs text-[#686875] dark:text-[#9CA3AF]">
+                        {match.asset.collection} <span aria-hidden="true">·</span> {match.asset.lighting}
+                      </p>
 
-                    <div className="flex items-center justify-between pt-0.5 font-mono text-[11px] tabular-nums text-[#686875] dark:text-[#A1A1AA]">
-                      <span>
-                        S1 {match.stage1Score.toFixed(3)} · Fused {match.fusedScore.toFixed(3)}
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => onChangeReference(0, match.asset.id)}
-                          aria-label={`Set ${match.asset.title} as Reference 1`}
-                          className="text-[#52525E] transition-colors hover:text-[#9A6700] dark:text-[#9CA3AF] dark:hover:text-[#F2B705]"
-                        >
-                          +Ref 1
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onChangeReference(1, match.asset.id)}
-                          aria-label={`Set ${match.asset.title} as Reference 2`}
-                          className="text-[#52525E] transition-colors hover:text-[#9A6700] dark:text-[#9CA3AF] dark:hover:text-[#F2B705]"
-                        >
-                          +Ref 2
-                        </button>
+                      {(isPositive || isHardNeg) && (
+                        <p className="font-mono text-[11px] font-medium">
+                          {isPositive ? (
+                            <span className="text-[#15803D] dark:text-[#4ADE80]">Ground Truth: Positive</span>
+                          ) : (
+                            <span className="text-[#B45309] dark:text-[#FBBF24]">Ground Truth: Hard Negative</span>
+                          )}
+                        </p>
+                      )}
+
+                      <div className="flex items-center justify-between pt-0.5 font-mono text-[11px] tabular-nums text-[#686875] dark:text-[#A1A1AA]">
+                        <span>
+                          S1 {match.stage1Score.toFixed(3)} · Fused {match.fusedScore.toFixed(3)}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => onChangeReference(0, match.asset.id)}
+                            aria-label={`Set ${match.asset.title} as Reference 1`}
+                            className="text-[#52525E] transition-colors hover:text-[#9A6700] dark:text-[#9CA3AF] dark:hover:text-[#F2B705]"
+                          >
+                            +Ref 1
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onChangeReference(1, match.asset.id)}
+                            aria-label={`Set ${match.asset.title} as Reference 2`}
+                            className="text-[#52525E] transition-colors hover:text-[#9A6700] dark:text-[#9CA3AF] dark:hover:text-[#F2B705]"
+                          >
+                            +Ref 2
+                          </button>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                </article>
-              ))}
+                  </article>
+                );
+              })}
             </div>
           ) : (
             <div className="border border-[#E0E0E7] bg-white p-12 text-center dark:border-[#24242C] dark:bg-[#131317]">

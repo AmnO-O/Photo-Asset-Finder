@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BENCHMARK_QUERIES, CURATED_GALLERY, PRESET_QUERIES } from './data/gallery';
+import { CURATED_GALLERY, EDA_BENCHMARK_QUERIES, PRESET_QUERIES } from './data/gallery';
 import { runRetrievalPipeline } from './core/retrieval';
 import { extractImageAssetFromFile } from './utils/imageFeatures';
 import type {
+  BenchmarkQuery,
   FusionPolicy,
   GalleryAsset,
   PresetQuery,
@@ -13,6 +14,7 @@ import type {
 } from './core/types';
 import { TopBar, type ActiveTab, type ThemeMode } from './components/TopBar';
 import { StudioView } from './components/StudioView';
+import { EdaView } from './components/EdaView';
 import { GalleryView } from './components/GalleryView';
 import { BenchmarksView } from './components/BenchmarksView';
 import { PipelineView } from './components/PipelineView';
@@ -28,6 +30,8 @@ export function App() {
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('studio');
   const [customAssets, setCustomAssets] = useState<GalleryAsset[]>([]);
+  const [edaQueries, setEdaQueries] = useState<BenchmarkQuery[]>(EDA_BENCHMARK_QUERIES);
+  const [activeBenchmark, setActiveBenchmark] = useState<BenchmarkQuery | null>(null);
   const gallery = useMemo(() => [...CURATED_GALLERY, ...customAssets], [customAssets]);
 
   const [referenceIds, setReferenceIds] = useState<string[]>(PRESET_QUERIES[0].referenceIds);
@@ -37,6 +41,7 @@ export function App() {
   const [excludeReferences, setExcludeReferences] = useState(true);
   const [enableRerank, setEnableRerank] = useState(true);
   const [fusionAlpha, setFusionAlpha] = useState(0.35);
+  const [topKChoice, setTopKChoice] = useState<5 | 10 | 20 | 'all'>('all');
   const [subsetEnabled, setSubsetEnabled] = useState(false);
   const [subsetIds, setSubsetIds] = useState<string[]>(['plate-01', 'plate-02', 'plate-04', 'plate-06']);
   const [externalBackendUrl, setExternalBackendUrl] = useState('');
@@ -80,6 +85,14 @@ export function App() {
         return;
       }
 
+      const activeSubsetEnabled = overrides?.subsetIds !== undefined ? Boolean(overrides.subsetIds) : subsetEnabled;
+      const resolvedSubset =
+        overrides && 'subsetIds' in overrides
+          ? overrides.subsetIds
+          : activeSubsetEnabled
+            ? subsetIds
+            : undefined;
+
       const requestPayload: RetrievalRequest = {
         referenceIds: activeRefs,
         instruction: activeInstr,
@@ -87,7 +100,7 @@ export function App() {
         fusion: overrides?.fusion ?? fusion,
         topK: activeGallery.length,
         excludeReferences: overrides?.excludeReferences ?? excludeReferences,
-        subsetIds: subsetEnabled ? subsetIds : undefined,
+        subsetIds: resolvedSubset,
         enableRerank: overrides?.enableRerank ?? enableRerank,
         fusionAlpha: overrides?.fusionAlpha ?? fusionAlpha,
       };
@@ -203,6 +216,8 @@ export function App() {
   }
 
   function handleApplyPreset(preset: PresetQuery) {
+    setActiveBenchmark(null);
+    setSubsetEnabled(false);
     setReferenceIds(preset.referenceIds);
     setInstruction(preset.instruction);
     setMode(preset.mode);
@@ -212,6 +227,48 @@ export function App() {
       instruction: preset.instruction,
       mode: preset.mode,
       fusion: preset.fusion,
+      subsetIds: undefined,
+    });
+  }
+
+  const handleImportPinpointData = useCallback((importedQueries: BenchmarkQuery[], newAssets: GalleryAsset[]) => {
+    if (newAssets.length > 0) {
+      setCustomAssets((prev) => {
+        const seen = new Set([...CURATED_GALLERY, ...prev].map((a) => a.id));
+        const fresh = newAssets.filter((a) => !seen.has(a.id));
+        return fresh.length > 0 ? [...prev, ...fresh] : prev;
+      });
+    }
+    if (importedQueries.length > 0) {
+      setEdaQueries((prev) => {
+        const byId = new Map(prev.map((q) => [q.queryId, q]));
+        for (const q of importedQueries) {
+          byId.set(q.queryId, q);
+        }
+        return Array.from(byId.values());
+      });
+    }
+  }, []);
+
+  function handleTestBenchmarkInStudio(query: BenchmarkQuery, useSubset = false) {
+    const nextRefs = query.referenceIds.slice(0, 2);
+    const nextSubset = useSubset && query.subsetIds && query.subsetIds.length > 0 ? query.subsetIds : undefined;
+    setActiveBenchmark(query);
+    setReferenceIds(nextRefs);
+    setInstruction(query.instruction);
+    setMode('composed');
+    setTopKChoice(10);
+    setSubsetEnabled(Boolean(nextSubset));
+    if (nextSubset) {
+      setSubsetIds(nextSubset);
+    }
+    setActiveTab('studio');
+    void executeRetrieval({
+      referenceIds: nextRefs,
+      instruction: query.instruction,
+      mode: 'composed',
+      fusion,
+      subsetIds: nextSubset,
     });
   }
 
@@ -267,10 +324,22 @@ export function App() {
             onUploadReference={handleUploadReference}
             onChangeInstruction={setInstruction}
             onChangeMode={setMode}
-            onChangeFusion={setFusion}
-            onToggleExcludeRefs={setExcludeReferences}
-            onToggleRerank={setEnableRerank}
-            onChangeAlpha={setFusionAlpha}
+            onChangeFusion={(pol) => {
+              setFusion(pol);
+              void executeRetrieval({ fusion: pol });
+            }}
+            onToggleExcludeRefs={(val) => {
+              setExcludeReferences(val);
+              void executeRetrieval({ excludeReferences: val });
+            }}
+            onToggleRerank={(val) => {
+              setEnableRerank(val);
+              void executeRetrieval({ enableRerank: val });
+            }}
+            onChangeAlpha={(val) => {
+              setFusionAlpha(val);
+              void executeRetrieval({ fusionAlpha: val });
+            }}
             onToggleSubsetEnabled={setSubsetEnabled}
             onToggleSubsetId={handleToggleSubsetId}
             onApplyPreset={handleApplyPreset}
@@ -278,6 +347,23 @@ export function App() {
             onInspectMatch={(match) => {
               setInspectedAsset(match.asset);
               setInspectedMatch(match);
+            }}
+            activeBenchmark={activeBenchmark}
+            onClearBenchmark={() => setActiveBenchmark(null)}
+            topKChoice={topKChoice}
+            onChangeTopKChoice={setTopKChoice}
+          />
+        )}
+
+        {activeTab === 'eda' && (
+          <EdaView
+            gallery={gallery}
+            queries={edaQueries}
+            onImportPinpointData={handleImportPinpointData}
+            onTestInStudio={handleTestBenchmarkInStudio}
+            onInspectAsset={(asset) => {
+              setInspectedAsset(asset);
+              setInspectedMatch(null);
             }}
           />
         )}
@@ -297,7 +383,15 @@ export function App() {
         )}
 
         {activeTab === 'benchmarks' && (
-          <BenchmarksView gallery={gallery} queries={BENCHMARK_QUERIES} />
+          <BenchmarksView
+            gallery={gallery}
+            queries={edaQueries}
+            onTestInStudio={(q) => handleTestBenchmarkInStudio(q, false)}
+            onInspectAsset={(asset) => {
+              setInspectedAsset(asset);
+              setInspectedMatch(null);
+            }}
+          />
         )}
 
         {activeTab === 'pipeline' && (

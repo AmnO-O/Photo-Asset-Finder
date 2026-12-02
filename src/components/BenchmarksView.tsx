@@ -1,38 +1,85 @@
 import { useMemo, useState } from 'react';
-import { Play } from 'lucide-react';
+import { ChevronDown, ChevronRight, Play } from 'lucide-react';
 import type { BenchmarkQuery, FusionPolicy, GalleryAsset } from '../core/types';
 import { runBenchmarkSuite } from '../core/evaluate';
+import { AssetVisual } from './AssetVisual';
 
 interface BenchmarksViewProps {
   gallery: GalleryAsset[];
   queries: BenchmarkQuery[];
+  onTestInStudio?: (query: BenchmarkQuery) => void;
+  onInspectAsset?: (asset: GalleryAsset) => void;
 }
 
-export function BenchmarksView({ gallery, queries }: BenchmarksViewProps) {
+export function BenchmarksView({
+  gallery,
+  queries,
+  onTestInStudio,
+  onInspectAsset,
+}: BenchmarksViewProps) {
   const [fusion, setFusion] = useState<FusionPolicy>('attention');
   const [enableRerank, setEnableRerank] = useState(true);
   const [fusionAlpha, setFusionAlpha] = useState(0.35);
+  const [protocolFilter, setProtocolFilter] = useState<'all' | 'pinpoint' | 'cirr'>('all');
+  const [topKCutoff, setTopKCutoff] = useState<5 | 10>(5);
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() =>
+    new Set(queries[0] ? [queries[0].queryId] : [])
+  );
   const [runNonce, setRunNonce] = useState(0);
+
+  const scopedQueries = useMemo(() => {
+    if (protocolFilter === 'all') return queries;
+    return queries.filter((q) => q.protocol === protocolFilter);
+  }, [queries, protocolFilter]);
 
   const summary = useMemo(() => {
     void runNonce;
-    return runBenchmarkSuite(gallery, queries, {
+    return runBenchmarkSuite(gallery, scopedQueries, {
       enableRerank,
       fusionAlpha,
       fusion,
     });
-  }, [gallery, queries, enableRerank, fusionAlpha, fusion, runNonce]);
+  }, [gallery, scopedQueries, enableRerank, fusionAlpha, fusion, runNonce]);
 
-  const assetTitleMap = useMemo(() => new Map(gallery.map((a) => [a.id, a.title])), [gallery]);
+  const assetMap = useMemo(() => new Map(gallery.map((a) => [a.id, a])), [gallery]);
+
+  function toggleRow(queryId: string) {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(queryId)) next.delete(queryId);
+      else next.add(queryId);
+      return next;
+    });
+  }
+
+  function expandAll() {
+    setExpandedIds(new Set(summary.perQuery.map((r) => r.queryId)));
+  }
+
+  function collapseAll() {
+    setExpandedIds(new Set());
+  }
 
   const kpiCards = [
-    { label: 'Recall@1', value: `${(summary.metrics['Recall@1'] * 100).toFixed(1)}%`, sub: 'Exact top-1 target match' },
-    { label: 'Recall@3', value: `${(summary.metrics['Recall@3'] * 100).toFixed(1)}%`, sub: 'Top-3 contact sheet' },
-    { label: 'mAP@5', value: summary.metrics['mAP@5'].toFixed(3), sub: 'Mean average precision' },
     {
-      label: 'SubsetRecall@1',
-      value: `${((summary.metrics['SubsetRecall@1'] ?? 0) * 100).toFixed(1)}%`,
-      sub: `${summary.metrics.subset_queries ?? 0} subset queries`,
+      label: `Recall@${topKCutoff}`,
+      value: `${((summary.metrics[`Recall@${topKCutoff}`] ?? 0) * 100).toFixed(1)}%`,
+      sub: `Share of ground truth in Top ${topKCutoff}`,
+    },
+    {
+      label: `Precision@${topKCutoff}`,
+      value: `${((summary.metrics[`Precision@${topKCutoff}`] ?? 0) * 100).toFixed(1)}%`,
+      sub: `Positives per Top-${topKCutoff} slots`,
+    },
+    {
+      label: `Hit@${topKCutoff}`,
+      value: `${((summary.metrics[`Hit@${topKCutoff}`] ?? 0) * 100).toFixed(1)}%`,
+      sub: `Queries with >=1 hit in Top ${topKCutoff}`,
+    },
+    {
+      label: `mAP@${topKCutoff}`,
+      value: (summary.metrics[`mAP@${topKCutoff}`] ?? 0).toFixed(3),
+      sub: `${summary.metrics.queries ?? 0} evaluated cases`,
     },
   ];
 
@@ -44,11 +91,46 @@ export function BenchmarksView({ gallery, queries }: BenchmarksViewProps) {
             CIRR &amp; PinPoint Evaluation Benchmarks
           </h1>
           <p className="mt-1.5 max-w-2xl text-sm text-[#686875] dark:text-[#9CA3AF]">
-            Live evaluation harness computing Recall@K, mAP@K, Hit@K, and SubsetRecall@K across held-out single- and multi-reference queries.
+            Inspect Ground Truth targets alongside Top-{topKCutoff} retrieved images for every case across the full gallery.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-4">
+        <div className="flex flex-wrap items-center gap-3">
+          {/* Top-K Cutoff Switch */}
+          <div className="flex items-center gap-1 rounded border border-[#E0E0E7] bg-[#ECECF0] p-1 dark:border-[#24242C] dark:bg-[#131317]">
+            {([5, 10] as const).map((k) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setTopKCutoff(k)}
+                className={`whitespace-nowrap rounded px-3 py-1.5 font-mono text-xs transition-colors ${
+                  topKCutoff === k
+                    ? 'bg-[#F2B705] font-semibold text-[#0A0A0C]'
+                    : 'text-[#686875] hover:text-[#111114] dark:text-[#9CA3AF] dark:hover:text-[#F4F4F6]'
+                }`}
+              >
+                Top {k}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1 rounded border border-[#E0E0E7] bg-[#ECECF0] p-1 dark:border-[#24242C] dark:bg-[#131317]">
+            {(['all', 'pinpoint', 'cirr'] as const).map((proto) => (
+              <button
+                key={proto}
+                type="button"
+                onClick={() => setProtocolFilter(proto)}
+                className={`whitespace-nowrap rounded px-3 py-1.5 text-xs uppercase transition-colors ${
+                  protocolFilter === proto
+                    ? 'bg-white text-[#111114] shadow-xs dark:bg-[#272730] dark:text-[#F4F4F6]'
+                    : 'text-[#686875] hover:text-[#111114] dark:text-[#9CA3AF] dark:hover:text-[#F4F4F6]'
+                }`}
+              >
+                {proto === 'all' ? 'All' : proto}
+              </button>
+            ))}
+          </div>
+
           <div className="flex items-center gap-1 rounded border border-[#E0E0E7] bg-[#ECECF0] p-1 dark:border-[#24242C] dark:bg-[#131317]">
             {(['mean', 'attention'] as FusionPolicy[]).map((pol) => (
               <button
@@ -119,54 +201,216 @@ export function BenchmarksView({ gallery, queries }: BenchmarksViewProps) {
         ))}
       </div>
 
-      {/* Per-Query Diagnostic Table */}
-      <div className="overflow-x-auto border border-[#E0E0E7] bg-white dark:border-[#24242C] dark:bg-[#131317]">
-        <table className="w-full border-collapse text-left text-xs">
-          <thead>
-            <tr className="border-b border-[#E0E0E7] text-[#686875] dark:border-[#24242C] dark:text-[#9CA3AF]">
-              <th className="px-4 py-3 font-medium">Query ID</th>
-              <th className="px-4 py-3 font-medium">Protocol</th>
-              <th className="px-4 py-3 font-medium">Instruction</th>
-              <th className="px-4 py-3 font-medium">Expected Target</th>
-              <th className="px-4 py-3 font-medium">Top-1 Retrieved</th>
-              <th className="px-4 py-3 text-right font-medium">MRR</th>
-              <th className="px-4 py-3 text-right font-medium">Outcome</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[#E0E0E7] dark:divide-[#24242C]">
-            {summary.perQuery.map((row) => (
-              <tr key={row.queryId} className="transition-colors hover:bg-[#F6F6F8] dark:hover:bg-[#18181E]">
-                <td className="whitespace-nowrap px-4 py-3 font-mono tabular-nums text-[#111114] dark:text-[#F4F4F6]">
-                  {row.queryId}
-                </td>
-                <td className="whitespace-nowrap px-4 py-3 uppercase text-[#686875] dark:text-[#9CA3AF]">
-                  {row.protocol}
-                </td>
-                <td className="max-w-md px-4 py-3 text-[#4B4B57] dark:text-[#D4D4D8]">{row.instruction}</td>
-                <td className="whitespace-nowrap px-4 py-3 text-[#4B4B57] dark:text-[#D4D4D8]">
-                  {row.positiveIds.map((id) => assetTitleMap.get(id) ?? id).join(', ')}
-                </td>
-                <td className="whitespace-nowrap px-4 py-3 text-[#111114] dark:text-[#F4F4F6]">
-                  {assetTitleMap.get(row.topPredictions[0]) ?? row.topPredictions[0]}
-                </td>
-                <td className="whitespace-nowrap px-4 py-3 text-right font-mono tabular-nums text-[#111114] dark:text-[#F4F4F6]">
-                  {row.reciprocalRank.toFixed(3)}
-                </td>
-                <td className="whitespace-nowrap px-4 py-3 text-right font-mono">
-                  <span
-                    className={
-                      row.hitAt1
-                        ? 'text-[#15803D] dark:text-[#4ADE80]'
-                        : 'text-[#B45309] dark:text-[#FBBF24]'
-                    }
+      {/* Per-Case Ground Truth vs Top-K Diagnostics */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-['Outfit'] text-lg font-semibold text-[#111114] dark:text-[#F4F4F6]">
+            Per-Case Ground Truth &amp; Top-{topKCutoff} Predictions
+          </h2>
+          <div className="flex items-center gap-3 text-xs">
+            <button
+              type="button"
+              onClick={expandAll}
+              className="text-[#52525E] underline underline-offset-4 transition-colors hover:text-[#111114] dark:text-[#9CA3AF] dark:hover:text-[#F4F4F6]"
+            >
+              Expand all cases
+            </button>
+            <button
+              type="button"
+              onClick={collapseAll}
+              className="text-[#52525E] underline underline-offset-4 transition-colors hover:text-[#111114] dark:text-[#9CA3AF] dark:hover:text-[#F4F4F6]"
+            >
+              Collapse all
+            </button>
+          </div>
+        </div>
+
+        <div className="divide-y divide-[#E0E0E7] border border-[#E0E0E7] bg-white dark:divide-[#24242C] dark:border-[#24242C] dark:bg-[#131317]">
+          {summary.perQuery.map((row) => {
+            const sourceQuery = scopedQueries.find((q) => q.queryId === row.queryId);
+            const isExpanded = expandedIds.has(row.queryId);
+            const posSet = new Set(row.positiveIds);
+            const negSet = new Set(row.negativeIds);
+            const topKSliced = row.rankedIds.slice(0, topKCutoff);
+            const hitsInK = topKSliced.filter((id) => posSet.has(id)).length;
+
+            return (
+              <div key={row.queryId}>
+                {/* Summary Row */}
+                <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5 transition-colors hover:bg-[#F6F6F8] dark:hover:bg-[#18181E]">
+                  <button
+                    type="button"
+                    onClick={() => toggleRow(row.queryId)}
+                    aria-expanded={isExpanded}
+                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
                   >
-                    {row.hitAt1 ? 'Hit@1' : row.hitAt3 ? 'Hit@3' : 'Miss'}
-                  </span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                    {isExpanded ? (
+                      <ChevronDown className="h-4 w-4 shrink-0 text-[#686875] dark:text-[#9CA3AF]" aria-hidden="true" />
+                    ) : (
+                      <ChevronRight className="h-4 w-4 shrink-0 text-[#686875] dark:text-[#9CA3AF]" aria-hidden="true" />
+                    )}
+                    <span className="shrink-0 font-mono text-xs font-semibold tabular-nums text-[#111114] dark:text-[#F4F4F6]">
+                      {row.queryId}
+                    </span>
+                    <span className="shrink-0 font-mono text-[11px] uppercase text-[#686875] dark:text-[#9CA3AF]">
+                      {row.protocol} · {row.group}
+                    </span>
+                    <span className="min-w-0 truncate text-xs text-[#4B4B57] dark:text-[#D4D4D8]">
+                      {row.instruction}
+                    </span>
+                  </button>
+
+                  <div className="flex shrink-0 items-center gap-4 font-mono text-xs tabular-nums">
+                    <span
+                      className={
+                        hitsInK > 0
+                          ? 'text-[#15803D] dark:text-[#4ADE80]'
+                          : 'text-[#B45309] dark:text-[#FBBF24]'
+                      }
+                    >
+                      GT {hitsInK}/{row.positiveIds.length} in Top {topKCutoff}
+                    </span>
+                    <span className="text-[#686875] dark:text-[#9CA3AF]">MRR {row.reciprocalRank.toFixed(2)}</span>
+                    {onTestInStudio && sourceQuery && (
+                      <button
+                        type="button"
+                        onClick={() => onTestInStudio(sourceQuery)}
+                        className="font-sans font-medium text-[#9A6700] underline underline-offset-4 transition-colors hover:text-[#111114] dark:text-[#F2B705] dark:hover:text-[#F4F4F6]"
+                      >
+                        Test in Studio
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Expanded Visual Ground Truth + Top-K Drawer */}
+                {isExpanded && (
+                  <div className="space-y-6 border-t border-[#E0E0E7] bg-[#F6F6F8] p-5 dark:border-[#24242C] dark:bg-[#0D0D10]">
+                    {/* Reference + Ground Truth Positives */}
+                    <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                      <div className="space-y-2 lg:col-span-4">
+                        <p className="text-xs font-medium text-[#4B4B57] dark:text-[#D4D4D8]">
+                          Query Reference ({row.referenceIds.length})
+                        </p>
+                        <div className="grid grid-cols-2 gap-2.5">
+                          {row.referenceIds.map((refId) => {
+                            const asset = assetMap.get(refId);
+                            if (!asset) return null;
+                            return (
+                              <button
+                                key={refId}
+                                type="button"
+                                onClick={() => onInspectAsset?.(asset)}
+                                className="overflow-hidden border border-[#D4D4DC] bg-white text-left transition-colors hover:border-[#9A6700] dark:border-[#2A2A33] dark:bg-[#131317] dark:hover:border-[#F2B705]"
+                              >
+                                <AssetVisual asset={asset} className="aspect-[4/3] w-full" />
+                                <p className="truncate px-2 py-1 text-[11px] font-medium text-[#111114] dark:text-[#F4F4F6]">
+                                  {asset.title}
+                                </p>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="space-y-2 lg:col-span-8">
+                        <div className="flex items-center justify-between">
+                          <p className="text-xs font-medium text-[#15803D] dark:text-[#4ADE80]">
+                            Ground Truth Positives ({row.positiveRanks.length})
+                          </p>
+                          <span className="font-mono text-[11px] text-[#686875] dark:text-[#9CA3AF]">
+                            Full gallery rank per target
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+                          {row.positiveRanks.map(({ id, rank }) => {
+                            const asset = assetMap.get(id);
+                            if (!asset) return null;
+                            const inTopK = rank !== null && rank <= topKCutoff;
+                            return (
+                              <button
+                                key={id}
+                                type="button"
+                                onClick={() => onInspectAsset?.(asset)}
+                                className={`overflow-hidden border bg-white text-left transition-colors dark:bg-[#131317] ${
+                                  inTopK
+                                    ? 'border-[#15803D] dark:border-[#4ADE80]/70'
+                                    : 'border-[#B45309]/60 dark:border-[#FBBF24]/60'
+                                }`}
+                              >
+                                <AssetVisual asset={asset} className="aspect-[4/3] w-full" />
+                                <div className="space-y-0.5 p-2">
+                                  <p className="truncate text-[11px] font-medium text-[#111114] dark:text-[#F4F4F6]">
+                                    {asset.title}
+                                  </p>
+                                  <p
+                                    className={`font-mono text-[11px] tabular-nums ${
+                                      inTopK
+                                        ? 'text-[#15803D] dark:text-[#4ADE80]'
+                                        : 'text-[#B45309] dark:text-[#FBBF24]'
+                                    }`}
+                                  >
+                                    {rank !== null
+                                      ? `Rank #${String(rank).padStart(2, '0')} · ${inTopK ? `In Top ${topKCutoff}` : `Outside Top ${topKCutoff}`}`
+                                      : 'Not ranked'}
+                                  </p>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Top-K Retrieved Strip */}
+                    <div className="space-y-2 border-t border-[#E0E0E7] pt-4 dark:border-[#24242C]">
+                      <div className="flex items-center justify-between">
+                        <p className="text-xs font-medium text-[#111114] dark:text-[#F4F4F6]">
+                          Retrieved Top {topKCutoff} Predictions
+                        </p>
+                        <span className="font-mono text-[11px] text-[#686875] dark:text-[#9CA3AF]">
+                          GT = Ground Truth Positive · Hard Neg = Distractor
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                        {topKSliced.map((predId, idx) => {
+                          const asset = assetMap.get(predId);
+                          if (!asset) return null;
+                          const isPos = posSet.has(predId);
+                          const isNeg = negSet.has(predId);
+                          return (
+                            <button
+                              key={`${predId}-${idx}`}
+                              type="button"
+                              onClick={() => onInspectAsset?.(asset)}
+                              className={`overflow-hidden border bg-white text-left transition-colors dark:bg-[#131317] ${
+                                isPos
+                                  ? 'border-[#15803D] dark:border-[#4ADE80]/80'
+                                  : isNeg
+                                    ? 'border-[#B45309]/70 dark:border-[#FBBF24]/70'
+                                    : 'border-[#D4D4DC] hover:border-[#9A6700] dark:border-[#2A2A33] dark:hover:border-[#F2B705]'
+                              }`}
+                            >
+                              <AssetVisual asset={asset} className="aspect-[4/3] w-full" />
+                              <div className="space-y-0.5 p-2">
+                                <div className="flex items-baseline justify-between gap-1 font-mono text-[11px] tabular-nums">
+                                  <span className="text-[#9A6700] dark:text-[#F2B705]">#{String(idx + 1).padStart(2, '0')}</span>
+                                  {isPos && <span className="font-semibold text-[#15803D] dark:text-[#4ADE80]">GT</span>}
+                                  {!isPos && isNeg && <span className="font-semibold text-[#B45309] dark:text-[#FBBF24]">Hard Neg</span>}
+                                </div>
+                                <p className="truncate text-[11px] text-[#4B4B57] dark:text-[#D4D4D8]">{asset.title}</p>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

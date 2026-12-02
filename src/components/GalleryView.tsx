@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
-import { Upload, Trash2, Plus } from 'lucide-react';
+import { Upload, Trash2, Plus, Link2 } from 'lucide-react';
 import type { GalleryAsset } from '../core/types';
+import { parsePinpointAnnotationsJson } from '../core/eda';
 import { AssetVisual } from './AssetVisual';
 import { extractImageAssetFromFile } from '../utils/imageFeatures';
 
@@ -22,21 +23,28 @@ export function GalleryView({
   onAssignReference,
 }: GalleryViewProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const jsonInputRef = useRef<HTMLInputElement>(null);
   const [selectedCollection, setSelectedCollection] = useState<string>('All');
   const [searchTerm, setSearchTerm] = useState('');
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [pinpointOffset, setPinpointOffset] = useState(0);
   const [pinpointTotal, setPinpointTotal] = useState<number | null>(null);
   const [hasMorePinpoint, setHasMorePinpoint] = useState(true);
   const [loadingPinpoint, setLoadingPinpoint] = useState(false);
+  const [visibleLimit, setVisibleLimit] = useState(48);
 
-  async function handleLoadMorePinpoint() {
+  async function handleLoadPinpoint(loadAll: boolean) {
     if (loadingPinpoint || !hasMorePinpoint) return;
     setLoadingPinpoint(true);
     setUploadError(null);
+    setUploadStatus(null);
     try {
-      const res = await fetch(`/api/pinpoint-assets?offset=${pinpointOffset}&limit=12`);
+      const qs = loadAll
+        ? `offset=${pinpointOffset}&all=true`
+        : `offset=${pinpointOffset}&limit=24`;
+      const res = await fetch(`/api/pinpoint-assets?${qs}`);
       if (!res.ok) {
         throw new Error(`Failed to load PinPoint assets (HTTP ${res.status})`);
       }
@@ -49,6 +57,14 @@ export function GalleryView({
       const fresh = data.assets.filter((a) => !existingIds.has(a.id));
       if (fresh.length > 0) {
         onAddAssets(fresh);
+        if (loadAll) {
+          setVisibleLimit((prev) => Math.max(prev, gallery.length + fresh.length));
+        }
+        setUploadStatus(`Parsed ${fresh.length} remote PinPoint image URLs (zero local downloads).`);
+      } else if (data.total === 0) {
+        setUploadStatus(
+          'No local data/pinpoint-dataset/image_attribution.json found on server. Use "Parse PinPoint JSON" to load URLs directly in browser.'
+        );
       }
       setPinpointOffset((prev) => prev + data.assets.length);
       setPinpointTotal(data.total);
@@ -57,6 +73,29 @@ export function GalleryView({
       setUploadError(err instanceof Error ? err.message : 'Unable to load PinPoint assets');
     } finally {
       setLoadingPinpoint(false);
+    }
+  }
+
+  async function handlePinpointJsonFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadError(null);
+    setUploadStatus(null);
+    try {
+      const text = await file.text();
+      const raw = JSON.parse(text) as unknown;
+      const parsed = parsePinpointAnnotationsJson(raw, gallery);
+      if (parsed.newAssets.length > 0) {
+        onAddAssets(parsed.newAssets);
+        setUploadStatus(
+          `Parsed ${parsed.newAssets.length} image URLs from ${file.name} directly without downloading.`
+        );
+      } else {
+        setUploadStatus(`All image URLs in ${file.name} are already indexed in the pool.`);
+      }
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Unable to parse PinPoint JSON file');
     }
   }
 
@@ -75,10 +114,16 @@ export function GalleryView({
     });
   }, [gallery, selectedCollection, searchTerm]);
 
+  const displayedAssets = useMemo(
+    () => filteredAssets.slice(0, visibleLimit),
+    [filteredAssets, visibleLimit]
+  );
+
   async function handleFiles(files: FileList | null) {
     if (!files || files.length === 0) return;
     setUploading(true);
     setUploadError(null);
+    setUploadStatus(null);
     try {
       const added: GalleryAsset[] = [];
       for (const file of Array.from(files)) {
@@ -105,11 +150,28 @@ export function GalleryView({
             Indexed Asset Pool
           </h1>
           <p className="mt-1.5 max-w-2xl text-sm text-[#686875] dark:text-[#9CA3AF]">
-            Browse all {gallery.length} Stage 0 cached plates or upload custom photographs to extract feature vectors and index them live.
+            Browse all {gallery.length} indexed plates, parse PinPoint URL manifests directly without downloading, or upload custom photographs.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          <input
+            ref={jsonInputRef}
+            type="file"
+            accept=".json,application/json"
+            onChange={(e) => void handlePinpointJsonFile(e)}
+            className="hidden"
+            id="gallery-pinpoint-json-input"
+          />
+          <button
+            type="button"
+            onClick={() => jsonInputRef.current?.click()}
+            className="flex whitespace-nowrap items-center gap-2 rounded-md border border-[#D4D4DC] bg-white px-4 py-2.5 text-xs font-medium text-[#111114] transition-colors hover:border-[#9A6700] hover:text-[#9A6700] dark:border-[#2A2A33] dark:bg-[#131317] dark:text-[#F4F4F6] dark:hover:border-[#F2B705] dark:hover:text-[#F2B705]"
+          >
+            <Link2 className="h-4 w-4" aria-hidden="true" />
+            <span>Parse PinPoint JSON</span>
+          </button>
+
           <input
             ref={fileInputRef}
             type="file"
@@ -137,6 +199,15 @@ export function GalleryView({
           className="border border-[#DC2626]/40 bg-[#FEF2F2] p-4 text-sm text-[#991B1B] dark:border-[#DC2626]/50 dark:bg-[#1B1214] dark:text-[#FCA5A5]"
         >
           {uploadError}
+        </div>
+      )}
+
+      {uploadStatus && (
+        <div
+          role="status"
+          className="border border-[#15803D]/30 bg-[#F0FDF4] p-4 text-sm text-[#166534] dark:border-[#4ADE80]/30 dark:bg-[#0F1E14] dark:text-[#86EFAC]"
+        >
+          {uploadStatus}
         </div>
       )}
 
@@ -185,7 +256,7 @@ export function GalleryView({
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-x-6 gap-y-8 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {filteredAssets.map((asset) => {
+          {displayedAssets.map((asset) => {
             const isRef = referenceIds.includes(asset.id);
             return (
               <article key={asset.id} className="group space-y-3">
@@ -241,23 +312,46 @@ export function GalleryView({
           })}
         </div>
       )}
-      {hasMorePinpoint && (
-        <div className="flex flex-col items-center gap-2 pt-4">
+
+      {/* Pagination & Server URL Loaders */}
+      <div className="flex flex-wrap items-center justify-center gap-3 pt-4">
+        {filteredAssets.length > visibleLimit && (
           <button
             type="button"
-            disabled={loadingPinpoint}
-            onClick={() => void handleLoadMorePinpoint()}
-            className="flex items-center gap-2 rounded-md border border-[#E0E0E7] bg-white px-5 py-2.5 text-xs font-semibold text-[#111114] transition-colors hover:border-[#F2B705] hover:bg-[#FFFBEB] disabled:opacity-50 dark:border-[#24242C] dark:bg-[#131317] dark:text-[#F4F4F6] dark:hover:border-[#F2B705] dark:hover:bg-[#1C1C22]"
+            onClick={() => setVisibleLimit((prev) => prev + 48)}
+            className="rounded-md border border-[#E0E0E7] bg-white px-4 py-2 text-xs font-medium text-[#111114] transition-colors hover:border-[#9A6700] dark:border-[#24242C] dark:bg-[#131317] dark:text-[#F4F4F6] dark:hover:border-[#F2B705]"
           >
-            <Plus className="h-4 w-4 text-[#F2B705]" aria-hidden="true" />
-            <span>
-              {loadingPinpoint
-                ? 'Loading PinPoint URLs...'
-                : `Load More PinPoint (+12)${pinpointTotal !== null ? ` · ${pinpointOffset}/${pinpointTotal}` : ''}`}
-            </span>
+            Show More ({filteredAssets.length - visibleLimit} remaining)
           </button>
-        </div>
-      )}
+        )}
+
+        {hasMorePinpoint && (
+          <>
+            <button
+              type="button"
+              disabled={loadingPinpoint}
+              onClick={() => void handleLoadPinpoint(false)}
+              className="flex items-center gap-2 rounded-md border border-[#E0E0E7] bg-white px-5 py-2.5 text-xs font-semibold text-[#111114] transition-colors hover:border-[#F2B705] hover:bg-[#FFFBEB] disabled:opacity-50 dark:border-[#24242C] dark:bg-[#131317] dark:text-[#F4F4F6] dark:hover:border-[#F2B705] dark:hover:bg-[#1C1C22]"
+            >
+              <Plus className="h-4 w-4 text-[#9A6700] dark:text-[#F2B705]" aria-hidden="true" />
+              <span>
+                {loadingPinpoint
+                  ? 'Loading PinPoint URLs...'
+                  : `Load PinPoint (+24)${pinpointTotal !== null ? ` · ${pinpointOffset}/${pinpointTotal}` : ''}`}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={loadingPinpoint}
+              onClick={() => void handleLoadPinpoint(true)}
+              className="rounded-md border border-[#D4D4DC] bg-[#F6F6F8] px-4 py-2.5 text-xs font-medium text-[#4B4B57] transition-colors hover:border-[#9A6700] hover:text-[#111114] disabled:opacity-50 dark:border-[#2A2A33] dark:bg-[#0A0A0C] dark:text-[#D4D4D8] dark:hover:border-[#F2B705] dark:hover:text-[#F4F4F6]"
+            >
+              Load All Server URLs
+            </button>
+          </>
+        )}
+      </div>
     </div>
   );
 }

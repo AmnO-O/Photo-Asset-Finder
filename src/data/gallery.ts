@@ -1,5 +1,6 @@
 import type { BenchmarkQuery, GalleryAsset, PresetQuery } from '../core/types';
 import {
+  PINPOINT_BENCHMARK_QUERIES,
   PINPOINT_PRESET_QUERIES,
   PINPOINT_SAMPLE_GALLERY,
 } from './pinpointSample';
@@ -24,8 +25,8 @@ export const CURATED_GALLERY: GalleryAsset[] = [
     lighting: 'Crisp afternoon diagonal sunlight',
     palette: 'Neutral stone, warm sandstone, muted gray',
     tags: ['concrete', 'pavilion', 'architecture', 'brutalist', 'courtyard', 'pool', 'reflecting', 'afternoon', 'sunlight', 'neutral'],
-    kind: 'plate',
-    plateVariant: 'elevation',
+    kind: 'photo',
+    imageUrl: '/src/assets/images/asset_brutalist_concrete_1795945773634.jpg',
     poolerOutput: makePooler({ 0: 1.0, 6: 0.9, 12: 0.85, 18: 0.9, 24: 0.9 }),
   },
   {
@@ -39,6 +40,7 @@ export const CURATED_GALLERY: GalleryAsset[] = [
     palette: 'Slate blue, mist gray, volcanic charcoal',
     tags: ['coast', 'coastal', 'sea', 'ocean', 'rock', 'basalt', 'stack', 'water', 'mist', 'overcast', 'fog'],
     kind: 'photo',
+    imageUrl: '/src/assets/images/asset_coastal_fog_1795945774163.jpg',
     poolerOutput: makePooler({ 1: 1.0, 7: 0.95, 13: 0.9, 19: 0.95, 25: 0.9, 29: 0.85 }),
   },
   {
@@ -51,8 +53,8 @@ export const CURATED_GALLERY: GalleryAsset[] = [
     lighting: 'Soft north window light',
     palette: 'Warm beige, travertine, muted stoneware',
     tags: ['ceramic', 'vessel', 'pottery', 'vase', 'stoneware', 'plinth', 'travertine', 'studio', 'window', 'north', 'quiet'],
-    kind: 'plate',
-    plateVariant: 'step-wedge',
+    kind: 'photo',
+    imageUrl: '/src/assets/images/asset_studio_ceramic_1795945774187.jpg',
     poolerOutput: makePooler({ 2: 1.0, 8: 0.9, 12: 0.85, 14: 0.85, 20: 0.9, 26: 0.9 }),
   },
   {
@@ -66,6 +68,7 @@ export const CURATED_GALLERY: GalleryAsset[] = [
     palette: 'Deep indigo, amber lantern, wet asphalt',
     tags: ['street', 'alley', 'urban', 'city', 'kyoto', 'lantern', 'asphalt', 'night', 'dusk', 'rain', 'wet', 'neon', 'reflection'],
     kind: 'photo',
+    imageUrl: '/src/assets/images/asset_rain_alley_1795945775425.jpg',
     poolerOutput: makePooler({ 3: 1.0, 9: 0.95, 15: 0.9, 21: 0.9, 27: 0.85, 30: 0.9 }),
   },
   {
@@ -79,6 +82,7 @@ export const CURATED_GALLERY: GalleryAsset[] = [
     palette: 'Emerald foliage, ironwork black, bright glass',
     tags: ['botanical', 'fern', 'plant', 'greenhouse', 'conservatory', 'glass', 'iron', 'foliage', 'tropical', 'beam', 'midday', 'skylight'],
     kind: 'photo',
+    imageUrl: '/src/assets/images/asset_botanical_glass_1795945775357.jpg',
     poolerOutput: makePooler({ 4: 1.0, 10: 0.9, 16: 0.9, 22: 0.9, 27: 0.85 }),
   },
   {
@@ -92,6 +96,7 @@ export const CURATED_GALLERY: GalleryAsset[] = [
     palette: 'Ochre gold, burnt sienna, deep shadow',
     tags: ['desert', 'dune', 'dunes', 'sand', 'ridge', 'arid', 'landscape', 'golden', 'golden hour', 'sunset', 'ochre'],
     kind: 'photo',
+    imageUrl: '/src/assets/images/asset_desert_dunes_1795945774521.jpg',
     poolerOutput: makePooler({ 5: 1.0, 11: 0.95, 17: 0.95, 23: 0.95, 25: 0.85 }),
   },
   {
@@ -118,7 +123,8 @@ export const CURATED_GALLERY: GalleryAsset[] = [
     lighting: 'Soft overcast twilight & sea haze',
     palette: 'Muted slate, seafoam white, basalt',
     tags: ['coast', 'coastal', 'cliff', 'ocean', 'water', 'horizon', 'overcast', 'mist', 'long exposure', 'calm'],
-    kind: 'photo',
+    kind: 'plate',
+    plateVariant: 'elevation',
     poolerOutput: makePooler({ 1: 0.9, 7: 0.85, 13: 0.85, 19: 0.85, 29: 0.9 }),
   },
   {
@@ -131,7 +137,8 @@ export const CURATED_GALLERY: GalleryAsset[] = [
     lighting: 'Evening neon reflections on wet pavement',
     palette: 'Cobalt night, magenta neon, wet pavement',
     tags: ['street', 'urban', 'city', 'tokyo', 'pavement', 'pedestrian', 'night', 'evening', 'rain', 'wet', 'neon', 'reflections'],
-    kind: 'photo',
+    kind: 'plate',
+    plateVariant: 'step-wedge',
     poolerOutput: makePooler({ 3: 0.95, 9: 0.9, 15: 0.85, 21: 0.85, 30: 0.85 }),
   },
   {
@@ -158,8 +165,10 @@ export const BENCHMARK_QUERIES: BenchmarkQuery[] = [
     referenceIds: ['plate-01'],
     instruction: 'cool overcast coastal mist and volcanic sea stack in water',
     positiveIds: ['plate-02'],
+    negativeIds: ['plate-03', 'plate-06'],
     subsetIds: ['plate-01', 'plate-02', 'plate-03', 'plate-06'],
     group: 'environment-shift',
+    category: 'Landscape & Architecture',
   },
   {
     queryId: 'cirr-002',
@@ -167,8 +176,10 @@ export const BENCHMARK_QUERIES: BenchmarkQuery[] = [
     referenceIds: ['plate-03'],
     instruction: 'warm golden hour sand dunes with deep shadow ridge',
     positiveIds: ['plate-06'],
+    negativeIds: ['plate-02'],
     subsetIds: ['plate-02', 'plate-03', 'plate-06'],
     group: 'lighting-shift',
+    category: 'Landscape & Still Life',
   },
   {
     queryId: 'pinpoint-001',
@@ -176,8 +187,10 @@ export const BENCHMARK_QUERIES: BenchmarkQuery[] = [
     referenceIds: ['plate-04'],
     instruction: 'tokyo wet pavement neon reflections at night',
     positiveIds: ['plate-09'],
+    negativeIds: ['plate-01', 'plate-05'],
     subsetIds: ['plate-01', 'plate-04', 'plate-05', 'plate-09'],
-    group: 'urban-night',
+    group: 'Context Fit',
+    category: 'Nocturnal Urban',
   },
   {
     queryId: 'pinpoint-002',
@@ -185,8 +198,10 @@ export const BENCHMARK_QUERIES: BenchmarkQuery[] = [
     referenceIds: ['plate-05'],
     instruction: 'bright humid skylight over tropical garden leaves in glasshouse',
     positiveIds: ['plate-10'],
+    negativeIds: ['plate-02', 'plate-08'],
     subsetIds: ['plate-02', 'plate-05', 'plate-08', 'plate-10'],
-    group: 'botanical',
+    group: 'Context Fit',
+    category: 'Botanical Archive',
   },
   {
     queryId: 'pinpoint-003',
@@ -194,9 +209,30 @@ export const BENCHMARK_QUERIES: BenchmarkQuery[] = [
     referenceIds: ['plate-01', 'plate-07'],
     instruction: 'brutalist concrete architectural courtyard with afternoon sunlight',
     positiveIds: ['plate-01', 'plate-07'],
+    negativeIds: ['plate-03', 'plate-08'],
     subsetIds: ['plate-01', 'plate-03', 'plate-07', 'plate-08'],
-    group: 'multi-image',
+    group: 'Complement',
+    category: 'Architectural Studies',
   },
+];
+
+const PINPOINT_ALL_IDS = PINPOINT_SAMPLE_GALLERY.map((a) => a.id);
+
+export const EDA_BENCHMARK_QUERIES: BenchmarkQuery[] = [
+  ...PINPOINT_BENCHMARK_QUERIES.map((q) => {
+    const uniquePositives = Array.from(new Set(q.positiveIds));
+    const refAndPos = new Set([...q.referenceIds, ...uniquePositives]);
+    const derivedNegatives = PINPOINT_ALL_IDS.filter((id) => !refAndPos.has(id)).slice(0, 3);
+    const expandedSubset = Array.from(new Set([...(q.subsetIds ?? []), ...derivedNegatives]));
+    return {
+      ...q,
+      positiveIds: uniquePositives,
+      negativeIds: q.negativeIds ?? derivedNegatives,
+      subsetIds: expandedSubset,
+      category: q.category ?? "Women's Fashion",
+    };
+  }),
+  ...BENCHMARK_QUERIES,
 ];
 
 export const PRESET_QUERIES: PresetQuery[] = [

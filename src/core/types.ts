@@ -60,8 +60,10 @@ export interface BenchmarkQuery {
   referenceIds: string[];
   instruction: string;
   positiveIds: string[];
+  negativeIds?: string[];
   subsetIds?: string[];
   group: string;
+  category?: string;
 }
 
 export interface EvaluationSummary {
@@ -69,12 +71,19 @@ export interface EvaluationSummary {
   perQuery: Array<{
     queryId: string;
     protocol: 'cirr' | 'pinpoint';
+    group: string;
     instruction: string;
     referenceIds: string[];
     positiveIds: string[];
+    negativeIds: string[];
     topPredictions: string[];
+    rankedIds: string[];
+    positiveRanks: Array<{ id: string; rank: number | null }>;
+    negativeRanks: Array<{ id: string; rank: number | null }>;
     hitAt1: boolean;
     hitAt3: boolean;
+    hitAt5: boolean;
+    hitAt10: boolean;
     reciprocalRank: number;
   }>;
 }
@@ -86,4 +95,35 @@ export interface PresetQuery {
   instruction: string;
   mode: RetrievalMode;
   fusion: FusionPolicy;
+}
+
+export interface EmbeddingPoint2D {
+  assetId: string;
+  x: number; // Normalized 0..1
+  y: number; // Normalized 0..1
+  pc1Raw: number;
+  pc2Raw: number;
+}
+
+export interface PcaProjectionResult {
+  points: EmbeddingPoint2D[];
+  explainedVariance: [number, number];
+}
+
+export interface DistributionBucket {
+  key: string;
+  label: string;
+  count: number;
+}
+
+export interface EdaDatasetSummary {
+  totalQueries: number;
+  totalAssets: number;
+  singleRefCount: number;
+  multiRefCount: number;
+  avgInstructionWords: number;
+  groups: DistributionBucket[];
+  categories: DistributionBucket[];
+  wordBuckets: DistributionBucket[];
+  collections: DistributionBucket[];
 }
