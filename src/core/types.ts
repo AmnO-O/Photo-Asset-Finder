@@ -1,4 +1,4 @@
-export type RetrievalMode = 'composed' | 'image' | 'text';
+export type RetrievalMode = 'composed' | 'image' | 'text' | 'sketch';
 export type FusionPolicy = 'mean' | 'attention';
 export type AssetKind = 'photo' | 'plate';
 

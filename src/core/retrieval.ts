@@ -224,7 +224,8 @@ export function encodeQuery(
     };
   }
 
-  // Composed mode: normalize each branch before summing, then re-normalize
+  // Composed mode (and sketch mode, whose drawing arrives as a reference image):
+  // normalize each branch before summing, then re-normalize.
   const composed = normFused.map((v, idx) => v * 0.72 + textVec[idx] * 1.15);
   return {
     queryVec: l2Normalize(composed),

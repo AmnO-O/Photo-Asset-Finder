@@ -11,6 +11,7 @@ import type {
 } from '../core/types';
 import { computeStage1RankDeltas } from '../core/eda';
 import { AssetVisual } from './AssetVisual';
+import { SketchPad } from './SketchPad';
 
 interface StudioViewProps {
   gallery: GalleryAsset[];
@@ -120,7 +121,7 @@ export function StudioView({
   const canSubmit =
     mode === 'text'
       ? instruction.trim().length > 0
-      : mode === 'image'
+      : mode === 'image' || mode === 'sketch'
         ? referenceIds.length > 0
         : referenceIds.length > 0 || instruction.trim().length > 0;
 
@@ -153,9 +154,9 @@ export function StudioView({
             <div
               role="tablist"
               aria-label="Retrieval mode"
-              className="grid grid-cols-3 gap-1 rounded-xl border border-[#E6E6EC] bg-[#F1F1F5] p-1 dark:border-[#26262F] dark:bg-[#0A0A0C]"
+              className="grid grid-cols-4 gap-1 rounded-xl border border-[#E6E6EC] bg-[#F1F1F5] p-1 dark:border-[#26262F] dark:bg-[#0A0A0C]"
             >
-              {(['composed', 'image', 'text'] as RetrievalMode[]).map((item) => {
+              {(['composed', 'image', 'sketch', 'text'] as RetrievalMode[]).map((item) => {
                 const active = mode === item;
                 return (
                   <button
@@ -164,7 +165,7 @@ export function StudioView({
                     role="tab"
                     aria-selected={active}
                     onClick={() => onChangeMode(item)}
-                    className={`whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium capitalize transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-[#F2B705] ${
+                    className={`whitespace-nowrap rounded-lg px-2 py-2 text-[11px] font-medium capitalize transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-[#F2B705] ${
                       active
                         ? 'bg-[#F2B705] font-semibold text-[#0A0A0C] shadow-sm'
                         : 'text-[#52525E] hover:text-[#111114] dark:text-[#9CA3AF] dark:hover:text-[#F4F4F6]'
@@ -177,8 +178,35 @@ export function StudioView({
             </div>
           </div>
 
+          {/* Sketch Query Pad */}
+          {mode === 'sketch' && (
+            <div className="space-y-3 border-t border-[#EDEDF2] pt-5 dark:border-[#22222A]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="micro-label">Sketch Query</span>
+                {ref1 ? (
+                  <button
+                    type="button"
+                    onClick={() => onChangeReference(0, null)}
+                    className="text-[11px] font-medium text-[#686875] underline underline-offset-4 transition-colors hover:text-[#111114] dark:text-[#9CA3AF] dark:hover:text-[#F4F4F6]"
+                  >
+                    Remove sketch
+                  </button>
+                ) : (
+                  <span className="micro-label">Unset</span>
+                )}
+              </div>
+
+              <SketchPad isBusy={isUploadingRef} onUseSketch={(file) => onUploadReference(file, 0)} />
+
+              <p className="text-[11px] leading-relaxed text-[#686875] dark:text-[#9CA3AF]">
+                Draw a shape, silhouette or layout. Draw the colour you want too — it steers the palette. Add an
+                instruction below to refine the result.
+              </p>
+            </div>
+          )}
+
           {/* Reference Image Slots */}
-          {mode !== 'text' && (
+          {mode !== 'text' && mode !== 'sketch' && (
             <div className="space-y-3 border-t border-[#EDEDF2] pt-5 dark:border-[#22222A]">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-[#4B4B57] dark:text-[#D4D4D8]">
@@ -302,7 +330,11 @@ export function StudioView({
           {mode !== 'image' && (
             <div className="space-y-2 border-t border-[#EDEDF2] pt-5 dark:border-[#22222A]">
               <label htmlFor="instruction-input" className="block text-xs font-medium text-[#4B4B57] dark:text-[#D4D4D8]">
-                {mode === 'composed' ? 'Modification Instruction' : 'Text Search Query'}
+                {mode === 'composed'
+                  ? 'Modification Instruction'
+                  : mode === 'sketch'
+                    ? 'Refine with text (optional)'
+                    : 'Text Search Query'}
               </label>
               <textarea
                 id="instruction-input"
