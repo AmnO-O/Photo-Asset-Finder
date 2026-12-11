@@ -146,7 +146,8 @@ export function GalleryView({
     <div className="mx-auto max-w-[1440px] space-y-8 px-6 py-8">
       <div className="flex animate-fade-up flex-col justify-between gap-6 border-b border-[#E0E0E7] pb-6 md:flex-row md:items-end dark:border-[#24242C]">
         <div>
-          <h1 className="font-['Outfit'] text-3xl font-semibold tracking-tight text-[#111114] dark:text-[#F4F4F6]">
+          <p className="micro-label">Stage 0 · pooler cache</p>
+          <h1 className="mt-1 font-['Outfit'] text-3xl font-semibold tracking-tight text-[#111114] dark:text-[#F4F4F6]">
             Indexed Asset Pool
           </h1>
           <p className="mt-1.5 max-w-2xl text-sm text-[#686875] dark:text-[#9CA3AF]">
@@ -166,7 +167,7 @@ export function GalleryView({
           <button
             type="button"
             onClick={() => jsonInputRef.current?.click()}
-            className="flex whitespace-nowrap items-center gap-2 rounded-md border border-[#D4D4DC] bg-white px-4 py-2.5 text-xs font-medium text-[#111114] transition-colors hover:border-[#9A6700] hover:text-[#9A6700] dark:border-[#2A2A33] dark:bg-[#131317] dark:text-[#F4F4F6] dark:hover:border-[#F2B705] dark:hover:text-[#F2B705]"
+            className="flex items-center gap-2 rounded-lg border border-[#DCDCE4] bg-white px-4 py-2.5 text-xs font-medium whitespace-nowrap text-[#111114] transition-colors hover:border-[#D99B00] hover:text-[#9A6700] dark:border-[#2A2A33] dark:bg-[#131317] dark:text-[#F4F4F6] dark:hover:border-[#F2B705] dark:hover:text-[#F2B705]"
           >
             <Link2 className="h-4 w-4" aria-hidden="true" />
             <span>Parse PinPoint JSON</span>
@@ -185,7 +186,7 @@ export function GalleryView({
             type="button"
             disabled={uploading}
             onClick={() => fileInputRef.current?.click()}
-            className="flex whitespace-nowrap items-center gap-2 rounded-md bg-[#F2B705] px-4 py-2.5 text-xs font-semibold text-[#0A0A0C] transition-colors hover:bg-[#E5AC04] disabled:opacity-50 dark:hover:bg-[#FACC15]"
+            className="flex items-center gap-2 rounded-lg bg-[#F2B705] px-4 py-2.5 text-xs font-semibold whitespace-nowrap text-[#0A0A0C] shadow-[0_10px_24px_-16px_rgba(242,183,5,0.95)] transition-all hover:bg-[#E5AC04] disabled:opacity-50 dark:hover:bg-[#FACC15]"
           >
             <Upload className="h-4 w-4" aria-hidden="true" />
             <span>{uploading ? 'Indexing...' : 'Index Custom Photos'}</span>
@@ -221,11 +222,7 @@ export function GalleryView({
                 key={col}
                 type="button"
                 onClick={() => setSelectedCollection(col)}
-                className={`whitespace-nowrap rounded px-3 py-1.5 text-xs font-medium transition-colors ${
-                  active
-                    ? 'bg-[#F2B705] text-[#0A0A0C]'
-                    : 'border border-[#E0E0E7] bg-white text-[#52525E] hover:text-[#111114] dark:border-[#24242C] dark:bg-[#131317] dark:text-[#9CA3AF] dark:hover:text-[#F4F4F6]'
-                }`}
+                className={`chip whitespace-nowrap ${active ? 'chip-active' : ''}`}
               >
                 {col}
               </button>
@@ -243,14 +240,14 @@ export function GalleryView({
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Filter by title, lighting, tag..."
-            className="w-full border border-[#D4D4DC] bg-white px-3 py-2 text-xs text-[#111114] placeholder:text-[#7A7A88] focus:border-[#D99B00] focus:outline-none dark:border-[#2A2A33] dark:bg-[#131317] dark:text-[#F4F4F6] dark:placeholder:text-[#71717A] dark:focus:border-[#F2B705]"
+            className="field"
           />
         </div>
       </div>
 
       {/* Contact Sheet Grid */}
       {filteredAssets.length === 0 ? (
-        <div className="border border-[#E0E0E7] bg-white p-12 text-center dark:border-[#24242C] dark:bg-[#131317]">
+        <div className="rounded-2xl border border-dashed border-[#DCDCE4] bg-white/60 px-6 py-14 text-center dark:border-[#2A2A33] dark:bg-[#0F0F13]/60">
           <p className="text-sm font-medium text-[#111114] dark:text-[#F4F4F6]">No assets match your filter</p>
           <p className="mt-1 text-xs text-[#686875] dark:text-[#9CA3AF]">Clear the search input or select All collections.</p>
         </div>
@@ -267,16 +264,21 @@ export function GalleryView({
                 <button
                   type="button"
                   onClick={() => onInspectAsset(asset)}
-                  className="block w-full overflow-hidden border border-[#D4D4DC] bg-white transition-colors duration-300 group-hover:border-[#9A6700] group-hover:shadow-lg dark:border-[#24242C] dark:bg-[#131317] dark:group-hover:border-[#F2B705]/70"
+                  className="relative block w-full overflow-hidden rounded-xl border border-[#E3E3EA] bg-white shadow-[0_1px_2px_rgba(16,16,24,0.04),0_18px_40px_-34px_rgba(16,16,24,0.6)] transition-all duration-300 group-hover:-translate-y-0.5 group-hover:border-[#D99B00]/70 dark:border-[#24242C] dark:bg-[#131317] dark:group-hover:border-[#F2B705]/60"
                 >
                   <AssetVisual asset={asset} className="aspect-[4/3] w-full" />
+                  {isRef && (
+                    <span className="absolute top-2 left-2 rounded-full bg-[#F2B705] px-2 py-0.5 text-[10px] font-semibold text-[#0A0A0C]">
+                      REF
+                    </span>
+                  )}
                 </button>
 
                 <div className="space-y-1">
                   <div className="flex items-baseline justify-between gap-2">
                     <h2 className="truncate text-sm font-medium text-[#111114] dark:text-[#F4F4F6]">{asset.title}</h2>
                     {isRef && (
-                      <span className="shrink-0 font-mono text-[11px] text-[#9A6700] dark:text-[#F2B705]">Active Ref</span>
+                      <span className="shrink-0 font-mono text-[11px] text-[#9A6700] dark:text-[#F2B705]">Active</span>
                     )}
                   </div>
                   <p className="truncate text-xs text-[#686875] dark:text-[#9CA3AF]">
@@ -323,7 +325,7 @@ export function GalleryView({
           <button
             type="button"
             onClick={() => setVisibleLimit((prev) => prev + 48)}
-            className="rounded-md border border-[#E0E0E7] bg-white px-4 py-2 text-xs font-medium text-[#111114] transition-colors hover:border-[#9A6700] dark:border-[#24242C] dark:bg-[#131317] dark:text-[#F4F4F6] dark:hover:border-[#F2B705]"
+            className="rounded-lg border border-[#E0E0E7] bg-white px-4 py-2 text-xs font-medium text-[#111114] transition-colors hover:border-[#D99B00] dark:border-[#24242C] dark:bg-[#131317] dark:text-[#F4F4F6] dark:hover:border-[#F2B705]"
           >
             Show More ({filteredAssets.length - visibleLimit} remaining)
           </button>
@@ -335,7 +337,7 @@ export function GalleryView({
               type="button"
               disabled={loadingPinpoint}
               onClick={() => void handleLoadPinpoint(false)}
-              className="flex items-center gap-2 rounded-md border border-[#E0E0E7] bg-white px-5 py-2.5 text-xs font-semibold text-[#111114] transition-colors hover:border-[#F2B705] hover:bg-[#FFFBEB] disabled:opacity-50 dark:border-[#24242C] dark:bg-[#131317] dark:text-[#F4F4F6] dark:hover:border-[#F2B705] dark:hover:bg-[#1C1C22]"
+              className="flex items-center gap-2 rounded-lg border border-[#E0E0E7] bg-white px-5 py-2.5 text-xs font-semibold text-[#111114] transition-colors hover:border-[#F2B705] hover:bg-[#FFFBEB] disabled:opacity-50 dark:border-[#24242C] dark:bg-[#131317] dark:text-[#F4F4F6] dark:hover:border-[#F2B705] dark:hover:bg-[#1C1C22]"
             >
               <Plus className="h-4 w-4 text-[#9A6700] dark:text-[#F2B705]" aria-hidden="true" />
               <span>
@@ -349,7 +351,7 @@ export function GalleryView({
               type="button"
               disabled={loadingPinpoint}
               onClick={() => void handleLoadPinpoint(true)}
-              className="rounded-md border border-[#D4D4DC] bg-[#F6F6F8] px-4 py-2.5 text-xs font-medium text-[#4B4B57] transition-colors hover:border-[#9A6700] hover:text-[#111114] disabled:opacity-50 dark:border-[#2A2A33] dark:bg-[#0A0A0C] dark:text-[#D4D4D8] dark:hover:border-[#F2B705] dark:hover:text-[#F4F4F6]"
+              className="rounded-lg border border-[#DCDCE4] bg-[#F6F6F8] px-4 py-2.5 text-xs font-medium text-[#4B4B57] transition-colors hover:border-[#D99B00] hover:text-[#111114] disabled:opacity-50 dark:border-[#2A2A33] dark:bg-[#0A0A0C] dark:text-[#D4D4D8] dark:hover:border-[#F2B705] dark:hover:text-[#F4F4F6]"
             >
               Load All Server URLs
             </button>

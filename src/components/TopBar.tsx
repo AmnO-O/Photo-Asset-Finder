@@ -81,7 +81,7 @@ export function TopBar({
             onClick={onToggleTheme}
             aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
             title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-            className="flex h-9 w-9 items-center justify-center rounded-md border border-[#D4D4DC] bg-white text-[#4B4B57] transition-colors duration-150 hover:border-[#9A6700] hover:text-[#111114] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F2B705] dark:border-[#24242C] dark:bg-[#131317] dark:text-[#D4D4D8] dark:hover:border-[#F2B705] dark:hover:text-[#F2B705]"
+            className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#DCDCE4] bg-white text-[#4B4B57] transition-colors duration-150 hover:border-[#D99B00] hover:text-[#111114] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F2B705] dark:border-[#24242C] dark:bg-[#131317] dark:text-[#D4D4D8] dark:hover:border-[#F2B705] dark:hover:text-[#F2B705]"
           >
             {theme === 'dark' ? (
               <Sun className="h-4 w-4" aria-hidden="true" />
@@ -96,7 +96,7 @@ export function TopBar({
               setMobileOpen(false);
               onTriggerUpload();
             }}
-            className="whitespace-nowrap shrink-0 rounded-md bg-[#F2B705] px-3.5 py-2 text-xs font-semibold text-[#0A0A0C] transition-colors duration-150 hover:bg-[#E5AC04] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F2B705] dark:hover:bg-[#FACC15] md:px-4"
+            className="shrink-0 rounded-lg bg-[#F2B705] px-3.5 py-2 text-xs font-semibold whitespace-nowrap text-[#0A0A0C] shadow-[0_8px_20px_-14px_rgba(242,183,5,0.95)] transition-all duration-150 hover:bg-[#E5AC04] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F2B705] dark:hover:bg-[#FACC15] md:px-4"
           >
             Upload Assets
           </button>
@@ -106,7 +106,7 @@ export function TopBar({
             onClick={() => setMobileOpen((prev) => !prev)}
             aria-expanded={mobileOpen}
             aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
-            className="flex h-9 w-9 items-center justify-center rounded-md border border-[#D4D4DC] bg-white text-[#4B4B57] transition-colors hover:border-[#9A6700] hover:text-[#111114] md:hidden dark:border-[#24242C] dark:bg-[#131317] dark:text-[#D4D4D8] dark:hover:border-[#F2B705] dark:hover:text-[#F4F4F6]"
+            className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#DCDCE4] bg-white text-[#4B4B57] transition-colors hover:border-[#D99B00] hover:text-[#111114] md:hidden dark:border-[#24242C] dark:bg-[#131317] dark:text-[#D4D4D8] dark:hover:border-[#F2B705] dark:hover:text-[#F4F4F6]"
           >
             {mobileOpen ? <X className="h-4 w-4" aria-hidden="true" /> : <Menu className="h-4 w-4" aria-hidden="true" />}
           </button>
@@ -128,7 +128,7 @@ export function TopBar({
                   type="button"
                   onClick={() => handleNavClick(item.id)}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`flex w-full items-center justify-between rounded px-3 py-2.5 text-left text-sm font-medium transition-colors ${
+                  className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors ${
                     isActive
                       ? 'bg-[#ECECF0] text-[#9A6700] dark:bg-[#1F1F27] dark:text-[#F2B705]'
                       : 'text-[#4B4B57] hover:bg-[#F1F1F5] dark:text-[#D4D4D8] dark:hover:bg-[#1A1A20]'

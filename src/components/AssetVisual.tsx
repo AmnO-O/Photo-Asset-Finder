@@ -164,7 +164,7 @@ export function AssetVisual({ asset, className = '', priority = false }: AssetVi
 
   if (asset.kind === 'plate' && asset.plateVariant) {
     return (
-      <div className={`relative overflow-hidden bg-[#ECECF0] dark:bg-[#131317] ${className}`}>
+      <div className={`relative overflow-hidden bg-[#E9E9EF] dark:bg-[#1A1A20] ${className}`}>
         <StudyPlateSvg variant={asset.plateVariant} title={asset.title} />
       </div>
     );
@@ -182,7 +182,7 @@ export function AssetVisual({ asset, className = '', priority = false }: AssetVi
   }
 
   return (
-    <div className={`relative overflow-hidden bg-[#ECECF0] dark:bg-[#131317] ${className}`}>
+    <div className={`relative overflow-hidden bg-[#E9E9EF] dark:bg-[#1A1A20] ${className}`}>
       <img
         src={resolvedSrc}
         alt={asset.title}

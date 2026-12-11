@@ -45,6 +45,145 @@
   }
 }
 
+/* ---------- Surfaces, fields, chips ---------- */
+@layer components {
+  .surface-card {
+    background-color: #ffffff;
+    border: 1px solid #e4e4ea;
+    border-radius: 14px;
+    box-shadow:
+      0 1px 2px rgba(16, 16, 24, 0.04),
+      0 24px 60px -48px rgba(16, 16, 24, 0.5);
+  }
+
+  .dark .surface-card {
+    background-color: #131317;
+    border-color: #24242c;
+    box-shadow:
+      0 1px 0 rgba(255, 255, 255, 0.02) inset,
+      0 24px 60px -50px #000;
+  }
+
+  .micro-label {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    line-height: 1.4;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: #8a8a96;
+  }
+
+  .dark .micro-label {
+    color: #71717a;
+  }
+
+  .field {
+    width: 100%;
+    border-radius: 10px;
+    border: 1px solid #dcdce4;
+    background-color: #ffffff;
+    padding: 0.55rem 0.75rem;
+    font-size: 0.8125rem;
+    color: #111114;
+    transition:
+      border-color 0.15s ease,
+      box-shadow 0.15s ease,
+      background-color 0.15s ease;
+  }
+
+  .field::placeholder {
+    color: #7a7a88;
+  }
+
+  .field:hover:not(:focus) {
+    border-color: #c7c7d2;
+  }
+
+  .field:focus {
+    outline: none;
+    border-color: #d99b00;
+    box-shadow: 0 0 0 3px rgba(242, 183, 5, 0.16);
+  }
+
+  .dark .field {
+    background-color: #0a0a0c;
+    border-color: #2a2a33;
+    color: #f4f4f6;
+  }
+
+  .dark .field::placeholder {
+    color: #71717a;
+  }
+
+  .dark .field:hover:not(:focus) {
+    border-color: #3a3a45;
+  }
+
+  .dark .field:focus {
+    border-color: #f2b705;
+    box-shadow: 0 0 0 3px rgba(242, 183, 5, 0.14);
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    border-radius: 999px;
+    border: 1px solid #e4e4ea;
+    background-color: #ffffff;
+    padding: 0.3rem 0.7rem;
+    font-size: 0.6875rem;
+    font-weight: 500;
+    color: #52525e;
+    transition:
+      color 0.15s ease,
+      border-color 0.15s ease,
+      background-color 0.15s ease;
+  }
+
+  .chip:hover {
+    color: #111114;
+    border-color: #d99b00;
+    background-color: #fffdf5;
+  }
+
+  .dark .chip {
+    background-color: #131317;
+    border-color: #24242c;
+    color: #9ca3af;
+  }
+
+  .dark .chip:hover {
+    color: #f4f4f6;
+    border-color: #f2b705;
+    background-color: #17171c;
+  }
+
+  .chip-active,
+  .chip-active:hover {
+    background-color: #f2b705;
+    border-color: #f2b705;
+    color: #0a0a0c;
+    font-weight: 600;
+  }
+
+  .segmented {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    border-radius: 12px;
+    border: 1px solid #e6e6ec;
+    background-color: #f1f1f5;
+    padding: 0.25rem;
+  }
+
+  .dark .segmented {
+    border-color: #26262f;
+    background-color: #0a0a0c;
+  }
+}
+
 /* ---------- Motion ---------- */
 @keyframes paf-fade-up {
   from {
