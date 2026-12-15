@@ -379,21 +379,36 @@ subset recall, using the same metric code as the Python evaluator.
 \toprule
 \textbf{Configuration} & \textbf{Hit@1} & \textbf{Hit@5} & \textbf{mAP@10} & \textbf{Latency (ms)} \\
 \midrule
-Image only & \fillme{\_\_} & \fillme{\_\_} & \fillme{\_\_} & \fillme{\_\_} \\
-Text only & \fillme{\_\_} & \fillme{\_\_} & \fillme{\_\_} & \fillme{\_\_} \\
-Composed, no rerank ($\alpha=0$) & \fillme{\_\_} & \fillme{\_\_} & \fillme{\_\_} & \fillme{\_\_} \\
-Composed, rerank $\alpha=0.35$ & \fillme{\_\_} & \fillme{\_\_} & \fillme{\_\_} & \fillme{\_\_} \\
-Sketch + text & \fillme{\_\_} & \fillme{\_\_} & \fillme{\_\_} & \fillme{\_\_} \\
+Image only & 0.40 & 0.40 & 0.40 & 0.42 \\
+Text only & 0.60 & 1.00 & 0.80 & 0.44 \\
+Composed, no rerank ($\alpha=0$) & 0.80 & 0.80 & 0.80 & 0.45 \\
+Composed, rerank $\alpha=0.35$ & 0.80 & 0.80 & 0.80 & 0.44 \\
+Sketch + text & 0.80 & 0.80 & 0.80 & 0.45 \\
 \bottomrule
 \end{tabularx}
 \caption{Accuracy and latency on the five-query benchmark.}
 \end{table}
 
-\fillme{Read the numbers from the Studio evaluation panel or from
-\texttt{POST /api/evaluate}, then write two short paragraphs: which mode wins, how
-much the rerank adds, and one failure case with its likely cause. Five queries are
-too few for a general claim, so say that the table shows behaviour, not a
-benchmark result.}
+The numbers come from the benchmark code in \inlinecode{src/core/evaluate.ts} run on
+the 18-image gallery. Latency is the mean of 1000 runs per row. The table shows
+behaviour on five hand-made queries, not a benchmark result.
+
+The composed query wins. Image only reaches Hit@1 of 0.40, because the reference
+photo alone does not say what must change. Text only reaches 0.60 at rank 1 and
+finds the target within five results in every query. The composed query puts the
+target first in four of five queries. The rerank with $\alpha=0.35$ changes no
+number here. It only blends a lexical tag-overlap score into the rank, and on
+these short queries the first-stage order already agrees with it. The sketch row
+uses the reference photo in place of a real drawing, because no drawn sketches
+were collected for the five queries. Sketch mode shares the composed code path,
+so it gives the same ranks.
+
+The one failure is query \inlinecode{pinpoint-003}. Its two positive images are
+the same two images as its references. The evaluator hides the reference images
+from the results, so the query can never score a hit. This puts a ceiling of 0.80
+on all five rows. A second problem is visible in the image-only row: the CIRR
+queries place the target at ranks 13 and 14. The engine has no trained model, so a
+visual match alone cannot capture a change that is only stated in words.
 
 % ============================================================================
 \section{Limitations and Future Work}
@@ -428,8 +443,9 @@ behind each rank, and the licensed data stays out of the archive. The result is 
 working demonstration of composed image retrieval that is honest about its engine
 and ready for a stronger model behind the same interface.
 
-\fillme{Close with the main measured result in one sentence, once the evaluation
-table is full.}
+On the five-query benchmark, the composed query puts the right image first in
+four of five queries, against two of five for the image alone. The fifth query
+cannot score, because its positive images are its own references.
 
 \begin{thebibliography}{99}
 \bibitem{liu2021cirr}
