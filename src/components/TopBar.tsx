@@ -44,8 +44,9 @@ export function TopBar({
         <button
           type="button"
           onClick={() => handleNavClick('studio')}
-          className="whitespace-nowrap shrink-0 font-['Outfit'] text-lg font-semibold tracking-tight text-[#111114] transition-colors hover:text-[#9A6700] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#F2B705] dark:text-[#F4F4F6] dark:hover:text-[#F2B705]"
+          className="flex shrink-0 items-center gap-2 whitespace-nowrap font-['Outfit'] text-lg font-semibold tracking-tight text-[#111114] transition-colors hover:text-[#9A6700] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#F2B705] dark:text-[#F4F4F6] dark:hover:text-[#F2B705]"
         >
+          <img src="/logo.svg" alt="" aria-hidden="true" className="h-7 w-7 shrink-0 rounded-md" />
           Photo Asset Finder
         </button>
 
