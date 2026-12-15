@@ -31,3 +31,6 @@ frontend/.next/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Generated report output
+report/main.pdf

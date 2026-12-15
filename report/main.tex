@@ -1,0 +1,483 @@
+\documentclass[a4paper,12pt]{article}
+\usepackage{amssymb}
+\usepackage{amsmath}
+\usepackage[utf8]{vietnam}
+\AtBeginDocument{
+    \renewcommand{\contentsname}{Contents}
+    \renewcommand{\figurename}{Figure}
+    \renewcommand{\tablename}{Table}
+    \renewcommand{\refname}{References}
+    \renewcommand{\appendixname}{Appendix}
+}
+\usepackage{geometry}
+\usepackage{tcolorbox}
+\usepackage{graphicx}
+\usepackage{pifont}
+\usepackage{ragged2e}
+\usepackage{setspace}
+\usepackage{tocloft}
+\usepackage{titlesec}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{fancyhdr}
+\usepackage{caption}
+\usepackage{tabularx}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{placeins}
+\usepackage[colorlinks=true, urlcolor=blue, hidelinks]{hyperref}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning, fit, backgrounds}
+
+\setlength{\headheight}{32pt}
+\addtolength{\topmargin}{-16pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[R]{\ifnum\value{page}>2 \vspace*{0.4cm} \textit{CS420 -- Course Project: Photo Asset Finder} \fi}
+\fancyhead[L]{\ifnum\value{page}>2 \vspace*{0.4cm} \rule{4cm}{0.4pt} \fi}
+\fancyfoot[C]{\ifnum\value{page}>2 \thepage \fi}
+\renewcommand{\headrulewidth}{0pt}
+
+\geometry{left=2.5cm,right=2cm,top=2.2cm,bottom=2.2cm}
+\sloppy
+
+\newtcbox{\inlinecode}{on line,
+	boxsep=1pt, left=1pt, right=1pt, top=1pt, bottom=1pt,
+	colframe=gray!80, colback=gray!20,
+	boxrule=0.5pt, arc=3pt,
+	nobeforeafter}
+
+% Visible placeholder. Delete the marker when you fill the text.
+\newcommand{\fillme}[1]{\textcolor{red!65!black}{[#1]}}
+
+\lstset{
+	language=Python,
+	basicstyle=\ttfamily\footnotesize,
+	keywordstyle=\color{blue!80!black},
+	commentstyle=\color{gray!90!black},
+	stringstyle=\color{red!70!black},
+	numbers=left,
+	numberstyle=\tiny\color{black!60},
+	backgroundcolor=\color{black!3},
+	frame=single,
+	tabsize=4,
+	breaklines=true,
+	captionpos=b,
+	columns=fixed,
+	basewidth=0.5em,
+}
+
+\begin{document}
+
+\begin{titlepage}
+    \thispagestyle{empty}
+    % Double-line decorative border (HCMUS thesis & project standard)
+    \begin{tikzpicture}[remember picture, overlay]
+        \draw[line width=1.8pt, black]
+            ([xshift=22mm, yshift=-18mm]current page.north west)
+            rectangle
+            ([xshift=-16mm, yshift=18mm]current page.south east);
+        \draw[line width=0.6pt, black]
+            ([xshift=24mm, yshift=-20mm]current page.north west)
+            rectangle
+            ([xshift=-18mm, yshift=20mm]current page.south east);
+        \draw[line width=0.4pt, black]
+            ([xshift=25mm, yshift=-21mm]current page.north west) -- ++(10mm, 0);
+        \draw[line width=0.4pt, black]
+            ([xshift=25mm, yshift=-21mm]current page.north west) -- ++(0, -10mm);
+        \draw[line width=0.4pt, black]
+            ([xshift=-19mm, yshift=-21mm]current page.north east) -- ++(-10mm, 0);
+        \draw[line width=0.4pt, black]
+            ([xshift=-19mm, yshift=-21mm]current page.north east) -- ++(0, -10mm);
+        \draw[line width=0.4pt, black]
+            ([xshift=25mm, yshift=21mm]current page.south west) -- ++(10mm, 0);
+        \draw[line width=0.4pt, black]
+            ([xshift=25mm, yshift=21mm]current page.south west) -- ++(0, 10mm);
+        \draw[line width=0.4pt, black]
+            ([xshift=-19mm, yshift=21mm]current page.south east) -- ++(-10mm, 0);
+        \draw[line width=0.4pt, black]
+            ([xshift=-19mm, yshift=21mm]current page.south east) -- ++(0, 10mm);
+    \end{tikzpicture}
+
+    \begin{center}
+        \vspace*{0.2cm}
+        {\fontsize{13pt}{16pt}\selectfont \textbf{VIETNAM NATIONAL UNIVERSITY HO CHI MINH CITY}}\\[4pt]
+        {\fontsize{13pt}{16pt}\selectfont \textbf{UNIVERSITY OF SCIENCE}}\\[4pt]
+        {\fontsize{12pt}{15pt}\selectfont \textbf{FACULTY OF INFORMATION TECHNOLOGY}}\\[5pt]
+        {\fontsize{11pt}{14pt}\selectfont \textbf{ADVANCED PROGRAM IN COMPUTER SCIENCE (APCS)}}\\[8pt]
+        \noindent\rule{0.45\textwidth}{0.8pt}\\[0.6cm]
+
+        \includegraphics[width=4.2cm]{logo.png}\\[0.6cm]
+
+        {\fontsize{13pt}{16pt}\selectfont \textbf{COURSE PROJECT REPORT}}\\[5pt]
+        {\fontsize{12pt}{15pt}\selectfont \textbf{CS420 -- INTRODUCTION TO ARTIFICIAL INTELLIGENCE}}\\[0.8cm]
+
+        \begin{tcolorbox}[
+            colback=white,
+            colframe=black,
+            arc=0mm,
+            boxrule=1.5pt,
+            width=0.88\textwidth,
+            halign=center
+        ]
+            \vspace{0.25cm}
+            {\fontsize{17pt}{22pt}\selectfont \textbf{PHOTO ASSET FINDER}}\\[8pt]
+            {\fontsize{11.5pt}{16pt}\selectfont \textbf{Composed Image Retrieval for a Personal Photo Library}}
+            \vspace{0.25cm}
+        \end{tcolorbox}
+
+        \vfill
+
+        {\renewcommand{\arraystretch}{1.35}
+        \begin{tabular}{@{}l@{\hspace{1.8cm}}l@{}}
+            \textbf{Student:} & \textbf{Student ID:} \\[2pt]
+            \textbf{Phạm Hữu Nam} & \textbf{24125015} \\
+        \end{tabular}}
+
+        \vfill
+        \vspace*{0.3cm}
+        {\fontsize{11pt}{14pt}\selectfont \textbf{HO CHI MINH CITY, DECEMBER 2026}}\\[0.1cm]
+    \end{center}
+\end{titlepage}
+
+\newpage
+\renewcommand{\baselinestretch}{1.05}\normalsize
+\tableofcontents
+\renewcommand{\baselinestretch}{1.15}\normalsize
+\newpage
+
+% ============================================================================
+\section{Student Information and Work Assignment}
+% This is a single-student project: one row, all tasks.
+\begin{table}[h]
+\centering
+\begin{tabularx}{\textwidth}{l l X c}
+\toprule
+\textbf{Student ID} & \textbf{Full Name} & \textbf{Assigned Tasks} & \textbf{Completion} \\
+\midrule
+24125015 & Phạm Hữu Nam & \fillme{write the task list} & 100\% \\
+\bottomrule
+\end{tabularx}
+\caption{Work assignment and completion.}
+\end{table}
+
+% ============================================================================
+\section{Introduction and Problem Statement}
+
+A photographer can hold tens of thousands of images, but remembers a scene, not a
+file name. A keyword search fails on a request such as ``this courtyard, but at
+night''. The request has two parts: a picture and a change written in words. This
+is \textbf{composed image retrieval} (CIR).
+
+This project builds \textbf{Photo Asset Finder}, a web application for this task.
+The user gives one or two reference images and an optional text instruction that
+describes the change, and the application returns a ranked list of images from a
+gallery. The application also accepts a drawing as the reference, and it can run
+on text alone.
+
+\paragraph{Goal.} Build one screen where a user can form a composed query, send
+it to a retrieval engine, and judge the answer. Support the four natural ways to
+start a query, show a clear score for each result, and keep every licensed data
+file out of the submitted archive.
+
+\paragraph{Scope.} The application searches images. It does not search video. The
+demo gallery has 18 images: 10 curated photographs and 8 PinPoint sample images.
+The retrieval engine is a deterministic TypeScript implementation that runs inside
+the Node server on the CPU, with no model download and no GPU. An optional bridge
+lets the same interface call the Python model pipeline.
+
+% ============================================================================
+\section{System Architecture}
+
+\begin{table}[h]
+\centering
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+\textbf{Layer} & \textbf{Responsibility} \\
+\midrule
+Front end & React 19 and Vite 6. Three workspaces: Studio, Gallery, EDA (exploratory data analysis). \\
+Server & Express on Node. Serves the application and the \inlinecode{/api} endpoints. \\
+Retrieval core & \inlinecode{src/core/retrieval.ts}. Encodes the query, scores the gallery, reranks, and returns the top K. \\
+Evaluation & \inlinecode{src/core/evaluate.ts}. Runs the benchmark queries and computes the metrics. \\
+Data & \inlinecode{src/data/}. The curated gallery, the PinPoint sample, and the benchmark queries. \\
+\bottomrule
+\end{tabularx}
+\caption{Main parts of the system.}
+\end{table}
+
+The application has three layers. The browser sends one request object to
+\inlinecode{POST /api/retrieve}: the reference asset ids, the instruction, the mode, the fusion policy, the top K, and
+two switches for reranking. The server runs the pipeline and returns the ranked
+matches with the stage scores, the latency, and the gallery size.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+    node distance=6mm and 8mm,
+    box/.style={draw, rounded corners, align=center, font=\small, minimum height=9mm, inner sep=3pt},
+    arr/.style={-{Latex[length=2mm]}, thick}
+]
+\node[box, fill=blue!6] (ui) {Studio UI\\mode, refs, text};
+\node[box, fill=gray!8, right=of ui] (api) {Express API\\\inlinecode{/api/retrieve}};
+\node[box, fill=green!7, right=of api] (pipe) {Retrieval core\\Stage 1 + Stage 2};
+\node[box, fill=orange!8, below=of pipe] (gal) {Gallery\\18 assets};
+\node[box, fill=purple!7, below=of ui] (res) {Ranked cards\\score bar};
+\draw[arr] (ui) -- (api);
+\draw[arr] (api) -- (pipe);
+\draw[arr] (gal) -- (pipe);
+\draw[arr] (pipe) -- (api);
+\draw[arr] (api) -- (res);
+\end{tikzpicture}
+\caption{Request path of one composed query.}
+\end{figure}
+
+{\raggedright
+\paragraph{Endpoints.} \inlinecode{GET /api/health} reports the engine name and the
+gallery size. \inlinecode{GET /api/assets} returns the gallery.
+\inlinecode{POST /api/retrieve} runs a query. \inlinecode{POST /api/evaluate} runs the
+benchmark suite. Two further endpoints read the licensed PinPoint rows from the local
+disk for the EDA workspace.\par}
+
+% ============================================================================
+\section{Retrieval Core}
+
+The engine is named \inlinecode{typescript-cir-v1}. It is not a trained neural
+network. It is a small, fully deterministic implementation of the same
+three-stage contract that the Python pipeline uses, so the interface, the request
+format and the score layout stay the same when a trained model is plugged in.
+Every weight below is fixed in code.
+
+\paragraph{Stage 0: gallery vectors.} Each asset carries a 64-dimensional pooler
+vector. A fixed projection matrix maps it to 32 dimensions: channels 0--31 pass
+through, and channels 32--63 add a small cross-channel term with coefficient
+$0.18$. The result is L2-normalised, so a dot product equals a cosine
+similarity.
+
+\paragraph{Text encoding.} An instruction is lowercased and tokenised. A lexicon
+of 20 concept groups maps photographic words onto the 32 dimensions: subject
+(architecture, coast, ceramic, street, botanical, desert), light (afternoon, fog,
+window, night, beam, golden hour), palette (neutral, cool, dark, amber, green,
+earth), and composition. A single word adds $1.0$ to its dimensions and a phrase
+adds $1.4$; the sum per group is capped at $2.2$. Words outside the lexicon get a
+small hashed weight of $0.14$, so any text still produces a unit vector.
+
+\paragraph{Query composition.} The reference vectors are fused by mean or by a
+text-guided attention. The composed query is
+\begin{equation}
+q=\left\|\;0.72\,\hat{v}+1.15\,\hat{t}\;\right\|_2 ,
+\end{equation}
+where $\hat{v}$ is the normalised fused image vector and $\hat{t}$ is the
+normalised text vector. Image mode uses $\hat{v}$ alone, and text mode uses
+$\hat{t}$ alone. Sketch mode uses the composed formula, with the drawing as the
+reference image. The text weight is larger than the image weight, because the
+text is the part that describes the change.
+
+\paragraph{Stage 1: search.} The engine scores every gallery vector by
+$\mathrm{dot}(q,e_i)$. The cost is $O(Nd)$ with $N$ gallery images and $d=32$
+dimensions. References can be excluded, and an optional subset can whitelist
+candidates. The measured latency is about $0.5$\,ms for the 18-image gallery, and
+the API returns this number with every answer.
+
+\paragraph{Stage 2: rerank and fusion.} The engine then scores each candidate on
+three signals: text alignment, visual affinity to the reference, and lexical
+overlap between the instruction words and the asset tags, title and metadata:
+\begin{equation}
+s_2=\mathrm{clip}\left(0.55\,a_{\text{text}}+0.25\,a_{\text{vis}}+0.35\,b_{\text{lex}}\right),
+\end{equation}
+with $b_{\text{lex}}=\min(1,\text{hits}/\max(1,\min(4,|T|)))$. The final score
+blends the two stages:
+\begin{equation}
+s=(1-\alpha)\,s_1+\alpha\,s_2 .
+\end{equation}
+The default is $\alpha=0.35$. Each card in the interface shows the final score as
+a bar and the terms that matched, so the user can see why an image ranked high.
+
+\paragraph{Model path.} The Python project in \inlinecode{ml/} contains the
+BGE-VL-large retriever, a pooler cache and the training code. The web server calls
+that pipeline only when the environment variable
+\inlinecode{EXTERNAL\_RETRIEVAL\_API\_URL} points to a running inference server.
+This path is off by default, and the results in this report come from the
+TypeScript engine.
+
+% ============================================================================
+\section{User Interface}
+
+The application has one page and three workspaces.
+
+\paragraph{Studio.} The query rail sits on the left and the results on the right.
+The rail has four mode tabs: Composed, Image, Sketch and Text. The user adds one
+or two references from the gallery or from a local file, writes the change, picks
+the fusion policy and the top K, and runs the search. Each result card shows a
+rank badge, the title and collection, a ground-truth pill on benchmark queries, a
+score bar, and the matched terms.
+
+\paragraph{Sketch.} The sketch pad is a first-class query input. The user draws on
+a canvas with four ink swatches, a brush-width slider from 2 to 18 pixels, and a
+Clear button. The pad turns
+the drawing into a PNG and sends it through the same reference-upload path as a
+photo, so a sketch can be combined with text like any composed query. Strokes are
+kept in one off-screen master canvas of $1200\times900$ pixels. Expanding the pad
+opens a full-screen dialog, and the master canvas is copied into the large view.
+Measured in the browser at a $1512\times950$ viewport, the drawing area grew from
+$401\times301$ to $1006\times755$ pixels, and the ink pixel count stayed the same
+before and after the change of view. Escape and the Close button both return to
+the inline pad and restore page scrolling.
+
+\paragraph{Gallery and EDA.} The Gallery workspace browses the index with
+collection filters and a text filter. The EDA workspace reads the PinPoint rows
+server-side, shows one page of nine queries with their reference and positive
+images, filters by group, instruction length and reference count, and offers
+\emph{Random Query} and \emph{Test in Studio}. The pager shows the current page
+out of the full row count, here 849 pages.
+
+\fillme{Add two or three screenshots: Studio with a composed query, the sketch pad
+inline and expanded, and one EDA page. Put the files in \texttt{report/images/}
+and replace this marker with \texttt{figure} blocks.}
+
+% ============================================================================
+\section{Data and Licensing}
+
+All images in the demo gallery ship with the code or come from a public source with
+attribution. Licensed data is read from the local disk and never redistributed.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.6cm} >{\raggedright\arraybackslash}p{4.9cm} >{\raggedright\arraybackslash}p{4.6cm} >{\raggedright\arraybackslash}p{1.6cm}}
+\toprule
+\textbf{Source} & \textbf{Use in the project} & \textbf{Terms} & \textbf{In the ZIP} \\
+\midrule
+Curated set, 10 images & Demo gallery, stored in the repo & Project assets & Yes \\
+PinPoint sample, 8 images & Demo gallery and EDA; remote Flickr URLs & Flickr licence per image, shown on the card & Links \\
+PinPoint parquet & EDA and evaluation, read from \inlinecode{data/} & Licensed dataset, research use & No \\
+CIRR annotations & Optional evaluation set & MIT licence & Text \\
+NLVR2 images behind CIRR & Not used in the demo & Research and education only, no redistribution & No \\
+\bottomrule
+\end{tabularx}
+\caption{Data sources and redistribution rules.}
+\end{table}
+
+The folder \inlinecode{data/} is excluded by \inlinecode{.gitignore}, so the
+licensed parquet and any downloaded images stay on the local machine. The
+submitted archive therefore contains code, the ten curated images and the report,
+and no licensed data. A grader who wants the PinPoint numbers must put the parquet
+in \inlinecode{data/pinpoint-dataset} first.
+
+% ============================================================================
+\section{Evaluation}
+
+The benchmark has five queries: two CIRR-style queries on the curated set and
+three PinPoint-style queries. Each query has a reference, an instruction, known
+positives and known negatives, and a candidate subset. The evaluation endpoint
+runs the whole set and reports Hit@1, Hit@3, Hit@5, Hit@10, mAP@10, MRR and the
+subset recall, using the same metric code as the Python evaluator.
+
+\begin{table}[h]
+\centering
+\begin{tabularx}{\textwidth}{l c c c c}
+\toprule
+\textbf{Configuration} & \textbf{Hit@1} & \textbf{Hit@5} & \textbf{mAP@10} & \textbf{Latency (ms)} \\
+\midrule
+Image only & \fillme{\_\_} & \fillme{\_\_} & \fillme{\_\_} & \fillme{\_\_} \\
+Text only & \fillme{\_\_} & \fillme{\_\_} & \fillme{\_\_} & \fillme{\_\_} \\
+Composed, no rerank ($\alpha=0$) & \fillme{\_\_} & \fillme{\_\_} & \fillme{\_\_} & \fillme{\_\_} \\
+Composed, rerank $\alpha=0.35$ & \fillme{\_\_} & \fillme{\_\_} & \fillme{\_\_} & \fillme{\_\_} \\
+Sketch + text & \fillme{\_\_} & \fillme{\_\_} & \fillme{\_\_} & \fillme{\_\_} \\
+\bottomrule
+\end{tabularx}
+\caption{Accuracy and latency on the five-query benchmark.}
+\end{table}
+
+\fillme{Read the numbers from the Studio evaluation panel or from
+\texttt{POST /api/evaluate}, then write two short paragraphs: which mode wins, how
+much the rerank adds, and one failure case with its likely cause. Five queries are
+too few for a general claim, so say that the table shows behaviour, not a
+benchmark result.}
+
+% ============================================================================
+\section{Limitations and Future Work}
+
+\begin{itemize}[leftmargin=1.4em]
+    \item The engine uses hand-made features, not a trained vision-and-language
+    model. It cannot recognise an object that is absent from its tags and vector
+    description.
+    \item The gallery has 18 images, so the latency figure does not describe a
+    real library.
+    \item The text lexicon is English and photographic. Unseen words fall back to a
+    hash and lose meaning.
+    \item The sketch is compared as a whole image. There is no shape matching, and
+    a rough drawing scores near a photo with a similar palette.
+\end{itemize}
+
+Future work has a clear order. First, index a larger gallery through the
+\inlinecode{EXTERNAL\_RETRIEVAL\_API\_URL} bridge and measure the same metrics on
+CIRR. Second, add the Stage 2 VLM reranker that is still empty in
+\inlinecode{ml/reranker.py}. Third, cache embeddings per asset instead of
+recomputing them per request, and store the licence of each image as a field so
+the interface can filter by reuse rights.
+
+% ============================================================================
+\section{Conclusion}
+
+Photo Asset Finder turns a vague memory into a usable query. The user gives a
+picture, a sketch, or words, and the system returns a short ranked list with a
+visible score. The composed path works with one code path for all four modes,
+because the drawing becomes a reference image. The interface shows the evidence
+behind each rank, and the licensed data stays out of the archive. The result is a
+working demonstration of composed image retrieval that is honest about its engine
+and ready for a stronger model behind the same interface.
+
+\fillme{Close with the main measured result in one sentence, once the evaluation
+table is full.}
+
+\begin{thebibliography}{99}
+\bibitem{liu2021cirr}
+Z. Liu, C. Rodriguez-Opazo, D. Teney, and S. Gould.
+Image retrieval on real-life images with pre-trained vision-and-language models.
+In \textit{ICCV}, 2021.
+
+\bibitem{zhou2024bgevl}
+J. Zhou et al.
+BGE-VL: Scaling vision-and-language retrieval with multimodal large language models.
+\textit{arXiv preprint}, 2024.
+
+\bibitem{suhr2019nlvr2}
+A. Suhr, S. Zhou, A. Zhang, I. Zhang, H. Bai, and Y. Artzi.
+A corpus for reasoning about natural language grounded in photographs.
+In \textit{ACL}, 2019.
+
+\bibitem{pinpoint}
+PinPoint benchmark dataset and evaluation scripts.
+Course-provided, licensed for research use.
+
+\bibitem{react}
+React and Vite documentation.
+\url{https://react.dev} and \url{https://vite.dev}.
+\end{thebibliography}
+
+\appendix
+\section{Generative AI Usage}
+
+Generative AI tools helped write and review the code and this report. I set the
+requirements, read every change, and checked the behaviour in the running
+application.
+
+\begin{table}[h]
+\centering
+\begin{tabularx}{\textwidth}{l X X}
+\toprule
+\textbf{Tool} & \textbf{What it did} & \textbf{What I checked} \\
+\midrule
+\fillme{Freebuff (Buffy coding agent)} & \fillme{UI components, sketch pad, retrieval scoring, EDA loader} & \fillme{ran the app, tested all four modes, read the diffs} \\
+\fillme{add a tool if used} & \fillme{what it did} & \fillme{how you verified it} \\
+\bottomrule
+\end{tabularx}
+\caption{Use of generative AI tools.}
+\end{table}
+
+\paragraph{Key prompts.} \fillme{List four to six prompts you actually used, one
+per line. Example: ``Add a full-screen mode to the sketch pad and keep the
+drawing when the user expands and closes it.''}
+
+\end{document}
