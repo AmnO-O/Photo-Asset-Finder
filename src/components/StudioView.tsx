@@ -149,7 +149,7 @@ export function StudioView({
               Composed Retrieval Studio
             </h1>
             <p className="mt-1.5 text-sm leading-relaxed text-[#686875] dark:text-[#9CA3AF]">
-              Pair one or two reference plates with a transformation instruction to search the indexed gallery.
+              Describe the change you want, then pick one or two reference plates to search the indexed gallery.
             </p>
           </div>
 
@@ -222,6 +222,27 @@ export function StudioView({
               })}
             </div>
           </div>
+
+          {/* Modification Instruction (first: say what should change, then pick the photo) */}
+          {mode !== 'image' && (
+            <div className="space-y-2 border-t border-[#EDEDF2] pt-5 dark:border-[#22222A]">
+              <label htmlFor="instruction-input" className="block text-xs font-medium text-[#4B4B57] dark:text-[#D4D4D8]">
+                {mode === 'composed'
+                  ? 'Modification Instruction'
+                  : mode === 'sketch'
+                    ? 'Refine with text (optional)'
+                    : 'Text Search Query'}
+              </label>
+              <textarea
+                id="instruction-input"
+                rows={3}
+                value={instruction}
+                onChange={(e) => onChangeInstruction(e.target.value)}
+                placeholder="Describe lighting, subject, mood, or material shift..."
+                className="field resize-none leading-relaxed"
+              />
+            </div>
+          )}
 
           {/* Sketch Query Pad */}
           {mode === 'sketch' && (
@@ -368,27 +389,6 @@ export function StudioView({
                   </div>
                 </div>
               )}
-            </div>
-          )}
-
-          {/* Modification Instruction */}
-          {mode !== 'image' && (
-            <div className="space-y-2 border-t border-[#EDEDF2] pt-5 dark:border-[#22222A]">
-              <label htmlFor="instruction-input" className="block text-xs font-medium text-[#4B4B57] dark:text-[#D4D4D8]">
-                {mode === 'composed'
-                  ? 'Modification Instruction'
-                  : mode === 'sketch'
-                    ? 'Refine with text (optional)'
-                    : 'Text Search Query'}
-              </label>
-              <textarea
-                id="instruction-input"
-                rows={3}
-                value={instruction}
-                onChange={(e) => onChangeInstruction(e.target.value)}
-                placeholder="Describe lighting, subject, mood, or material shift..."
-                className="field resize-none leading-relaxed"
-              />
             </div>
           )}
 
