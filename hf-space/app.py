@@ -24,6 +24,10 @@ MODEL_NAME = "BAAI/BGE-VL-large"
 MODEL_REVISION = "7cd5a17978ca37a05a37f35b541e41e6cc50f9c3"
 FUSION = "mean"
 CHECKPOINT = Path(os.environ.get("MODEL_CHECKPOINT", BASE / "model" / "retriever.pt"))
+# Free Spaces have a 1 GB repo limit, so the 1.7 GB checkpoint lives in a model repo
+# and is downloaded on first use (set MODEL_REPO in the Space variables).
+MODEL_REPO = os.environ.get("MODEL_REPO", "AmnO-O/photo-asset-finder-model")
+MODEL_FILE = os.environ.get("MODEL_FILE", "retriever.pt")
 CUSTOM = "Custom upload (use the file picker below)"
 CACHE_DIR = Path(tempfile.gettempdir()) / "paf-hf-gallery"
 
@@ -33,13 +37,20 @@ EXAMPLE_BY_LABEL = {ex["label"]: ex for ex in GALLERY["examples"]}
 STATE = {}
 
 
+def resolve_checkpoint() -> Path:
+    if CHECKPOINT.is_file():
+        return CHECKPOINT
+    from huggingface_hub import hf_hub_download
+
+    return Path(hf_hub_download(repo_id=MODEL_REPO, filename=MODEL_FILE))
+
+
 def load():
     """Load the model and the FAISS index once per Space process."""
     if "model" not in STATE:
-        if not CHECKPOINT.is_file():
-            raise gr.Error(f"Checkpoint not found: {CHECKPOINT}")
+        checkpoint = resolve_checkpoint()
         model = BGERetriever.from_pretrained(MODEL_NAME, MODEL_REVISION, device="cpu", fusion=FUSION)
-        state = torch.load(CHECKPOINT, map_location="cpu", weights_only=False)
+        state = torch.load(checkpoint, map_location="cpu", weights_only=False)
         model.load_state_dict(state["model"])
         model.eval()
         STATE["model"] = model

@@ -280,6 +280,8 @@ query_00424 - Use traditional pots
 
 ### Error responses from the Space HTTP layer
 
-The Gradio layer itself returns `422` for a missing or badly typed input. Missing
-checkpoint or missing `gallery/index.faiss` raises at start-up and appears in the Space
-build logs.
+The Gradio layer itself returns `422` for a missing or badly typed input. The
+checkpoint is downloaded from the model repo named by the `MODEL_REPO` variable
+(`retriever.pt`) on the first request, because a free Space repo is limited to 1 GB.
+If the checkpoint or `gallery/index.faiss` is missing, the call completes with a
+Gradio error event instead of HTML.

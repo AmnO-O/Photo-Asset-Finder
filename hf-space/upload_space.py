@@ -74,6 +74,18 @@ def main():
                 )
             raise
 
+    # Free Spaces have a 1 GB repo limit. Keep the 1.7 GB checkpoint in a model repo.
+    owner = repo_id.split("/", 1)[0]
+    model_repo = env.get("HF_MODEL_REPO") or f"{owner}/{space_name}-model"
+    api.create_repo(model_repo, repo_type="model", exist_ok=True)
+    print(f"Uploading {checkpoint} ({checkpoint.stat().st_size / 1e9:.2f} GB) to {model_repo} ...")
+    api.upload_file(
+        path_or_fileobj=str(checkpoint),
+        path_in_repo="retriever.pt",
+        repo_id=model_repo,
+        repo_type="model",
+    )
+
     api.upload_folder(
         folder_path=str(BASE),
         repo_id=repo_id,
@@ -89,16 +101,10 @@ def main():
             "build_index.py",
         ],
     )
-    print(f"Uploading {checkpoint} ({checkpoint.stat().st_size / 1e9:.2f} GB) to model/retriever.pt ...")
-    api.upload_file(
-        path_or_fileobj=str(checkpoint),
-        path_in_repo="model/retriever.pt",
-        repo_id=repo_id,
-        repo_type="space",
-    )
     if not args.cpu:
         api.add_space_variable(repo_id, key="SPACES_ZERO_GPU", value="1")
-        print("Set Space variable SPACES_ZERO_GPU=1")
+        api.add_space_variable(repo_id, key="MODEL_REPO", value=model_repo)
+        print("Set Space variables SPACES_ZERO_GPU=1 and MODEL_REPO=" + model_repo)
     print(f"Done: https://huggingface.co/spaces/{repo_id}")
 
 

@@ -17,8 +17,10 @@ Single-request demo of a fine-tuned `BAAI/BGE-VL-large` retriever with a FAISS
 index.
 
 - **Model:** `BAAI/BGE-VL-large` at revision `7cd5a17978ca37a05a37f35b541e41e6cc50f9c3`,
-  fine-tuned on CIRR (projection-only training, 100 steps). Weights are in
-  `model/retriever.pt`. This is the checkpoint that scored Recall@1 0.426,
+  fine-tuned on CIRR (projection-only training, 100 steps). The 1.7 GB checkpoint
+  lives in the model repo set by the `MODEL_REPO` variable
+  (`<owner>/photo-asset-finder-model`, file `retriever.pt`) because a free Space is
+  limited to 1 GB of repo storage, and `app.py` downloads it on first use. This is the checkpoint that scored Recall@1 0.426,
   Recall@5 0.734 and Recall@10 0.826 on the 4,181-query CIRR validation set.
 - **Search:** `faiss.IndexFlatIP` over 37 gallery images (768-d, unit length).
   The gallery is the PinPoint sample set. Images stay on their public CDN URLs;
@@ -39,8 +41,9 @@ index.
   python hf-space/build_index.py
   ```
 
-- `upload_space.py` - uploads this folder plus the checkpoint into an existing
-  Space and sets the `SPACES_ZERO_GPU=1` variable (needs `HF_TOKEN` with write
+- `upload_space.py` - uploads the checkpoint to the model repo (created on the
+  first run), uploads this folder into the existing Space, and sets the
+  `SPACES_ZERO_GPU=1` and `MODEL_REPO` variables (needs `HF_TOKEN` with write
   access in `hf-space/.env`). Create the Space in the web UI first with the
   Blank Gradio template and hardware `ZeroGPU (Free)`: creating a Gradio Space
   on CPU through the API needs a PRO plan (HTTP 402), while ZeroGPU is free.
