@@ -1,0 +1,190 @@
+"""Photo Asset Finder demo on Hugging Face Spaces.
+
+One request: reference image(s) + text instruction -> ranked gallery images.
+
+Model: BAAI/BGE-VL-large fine-tuned on CIRR (retriever.pt, see build_index.py).
+Search: FAISS IndexFlatIP over the 768-d gallery embeddings in gallery/index.faiss.
+Images stay on their public CDN URLs; the Space does not store licensed images.
+"""
+import json
+import os
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+import faiss
+import gradio as gr
+import torch
+
+from src.models.bge_retriever import BGERetriever
+
+BASE = Path(__file__).resolve().parent
+MODEL_NAME = "BAAI/BGE-VL-large"
+MODEL_REVISION = "7cd5a17978ca37a05a37f35b541e41e6cc50f9c3"
+FUSION = "mean"
+CHECKPOINT = Path(os.environ.get("MODEL_CHECKPOINT", BASE / "model" / "retriever.pt"))
+CUSTOM = "Custom upload (use the file picker below)"
+CACHE_DIR = Path(tempfile.gettempdir()) / "paf-hf-gallery"
+
+GALLERY = json.loads((BASE / "gallery" / "gallery.json").read_text(encoding="utf-8"))
+IMAGE_BY_ID = {img["id"]: img for img in GALLERY["images"]}
+EXAMPLE_BY_LABEL = {ex["label"]: ex for ex in GALLERY["examples"]}
+STATE = {}
+
+
+def load():
+    """Load the model and the FAISS index once per Space process."""
+    if "model" not in STATE:
+        if not CHECKPOINT.is_file():
+            raise gr.Error(f"Checkpoint not found: {CHECKPOINT}")
+        model = BGERetriever.from_pretrained(MODEL_NAME, MODEL_REVISION, device="cpu", fusion=FUSION)
+        state = torch.load(CHECKPOINT, map_location="cpu", weights_only=False)
+        model.load_state_dict(state["model"])
+        model.eval()
+        STATE["model"] = model
+        STATE["index"] = faiss.read_index(str(BASE / "gallery" / "index.faiss"))
+    return STATE
+
+
+def fetch_image(image_id: str) -> str:
+    """Download a gallery image to a temp folder for use as a reference input."""
+    info = IMAGE_BY_ID[image_id]
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    dest = CACHE_DIR / f"{image_id}.jpg"
+    if not dest.is_file() or dest.stat().st_size == 0:
+        req = urllib.request.Request(info["url"], headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            dest.write_bytes(resp.read())
+    return str(dest)
+
+
+def error_html(message: str) -> str:
+    return f'<p class="paf-error">{message}</p>'
+
+
+def retrieve(example_label, ref_files, instruction, mode, top_k):
+    start = time.perf_counter()
+    instruction = (instruction or "").strip()
+    example = EXAMPLE_BY_LABEL.get(example_label)
+    exclude = set()
+    try:
+        if example is not None:
+            ref_paths = [fetch_image(image_id) for image_id in example["reference_ids"]]
+            exclude = set(example["reference_ids"])
+            if not instruction:
+                instruction = example["instruction"]
+        else:
+            ref_paths = [p for p in (ref_files or []) if p][:2]
+    except Exception as exc:  # network error on the example reference image
+        return error_html(f"Could not download the example reference image: {exc}. Upload an image instead.")
+
+    if mode == "text" and not instruction:
+        return error_html("Text mode needs a text instruction.")
+    if mode != "text" and not ref_paths:
+        return error_html("Choose an example query or upload 1-2 reference images.")
+    if mode == "composed" and not instruction:
+        return error_html("Composed mode needs a text instruction. Use Image only if you have no text.")
+
+    state = load()
+    model, index = state["model"], state["index"]
+    try:
+        with torch.inference_mode():
+            tokens = None if mode == "image" else model.tokens([instruction])
+            if mode == "text":
+                query = model.encode_query(None, tokens, mode="text")
+            else:
+                pixels = model.pixels(ref_paths)
+                mask = torch.ones(1, len(ref_paths), dtype=torch.bool)
+                query = model.encode_query(pixels[None], tokens, mask, mode)
+        k = int(top_k)
+        fetch_n = min(index.ntotal, k + len(exclude))
+        scores, rows = index.search(query.float().cpu().numpy().astype("float32"), fetch_n)
+    except Exception as exc:
+        return error_html(f"Retrieval failed: {exc}")
+
+    ids = [GALLERY["images"][int(i)]["id"] for i in rows[0] if GALLERY["images"][int(i)]["id"] not in exclude]
+    ranked = [(idx, float(score)) for idx, score in zip(rows[0], scores[0]) if GALLERY["images"][int(idx)]["id"] not in exclude][:k]
+    elapsed = time.perf_counter() - start
+    if not ranked:
+        return error_html("No results after filtering the reference images.")
+
+    cards = []
+    for rank, (idx, score) in enumerate(ranked, start=1):
+        img = GALLERY["images"][int(idx)]
+        tag = ""
+        if example is not None:
+            role = next((r["role"] for r in img["roles"] if r["query_id"] == example["id"]), None)
+            if role in {"positive", "negative"}:
+                tag = f'<span class="paf-tag paf-{role}">{role} (sample)</span>'
+        cards.append(
+            f'<div class="paf-card"><img src="{img["url"]}" alt="{img["id"]}" referrerpolicy="no-referrer" loading="lazy"/>'
+            f'<div class="paf-meta"><b>#{rank}</b><span class="paf-score">{score:.3f}</span>{tag}'
+            f'<div class="paf-id">{img["id"][:12]}...</div></div></div>'
+        )
+    used = f"example {example['id']}" if example is not None else "uploaded image(s)"
+    header = (
+        f'<p class="paf-summary">mode <b>{mode}</b> - {used} - {len(ranked)} results - {elapsed:.2f} s</p>'
+    )
+    return header + '<div class="paf-grid">' + "".join(cards) + "</div>"
+
+
+if os.environ.get("SPACES_ZERO_GPU", "0") == "1":
+    import spaces
+
+    retrieve = spaces.GPU(duration=60)(retrieve)
+
+
+def on_example(label):
+    example = EXAMPLE_BY_LABEL.get(label)
+    return gr.update(value=example["instruction"]) if example is not None else gr.update()
+
+
+CSS = """
+.paf-summary { color:#555; font-size:0.9rem; margin:0 0 8px; }
+.paf-error { color:#b00020; font-weight:600; }
+.paf-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:12px; }
+.paf-card { border:1px solid #e2e2e8; border-radius:10px; overflow:hidden; background:#fff; }
+.paf-card img { width:100%; aspect-ratio:1/1; object-fit:cover; display:block; }
+.paf-meta { padding:6px 8px; font-size:0.8rem; display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.paf-score { color:#9a6700; font-weight:600; }
+.paf-id { width:100%; color:#777; font-family:monospace; }
+.paf-tag { font-size:0.7rem; padding:1px 6px; border-radius:999px; }
+.paf-positive { background:#e6f4ea; color:#1e7b34; }
+.paf-negative { background:#fdecea; color:#b3261e; }
+"""
+
+with gr.Blocks(title="Photo Asset Finder - Composed Image Retrieval") as demo:
+    gr.Markdown(
+        "# Photo Asset Finder: composed image retrieval\n"
+        "Fine-tuned **BAAI/BGE-VL-large** (CIRR validation: Recall@1 0.426, Recall@5 0.734, Recall@10 0.826) "
+        "with a **FAISS** flat inner-product index over 37 gallery images from the PinPoint sample set. "
+        "Give one or two reference images plus a text instruction that says what to change. "
+        "Pick an example query to load its reference image and instruction, or upload your own."
+    )
+    with gr.Row():
+        with gr.Column(scale=4):
+            example = gr.Dropdown(
+                [CUSTOM] + [ex["label"] for ex in GALLERY["examples"]],
+                value=CUSTOM,
+                label="Example query (optional)",
+            )
+            refs = gr.File(
+                label="Reference images (1-2; ignored when an example is chosen)",
+                file_count="multiple",
+                file_types=["image"],
+                type="filepath",
+            )
+            instruction = gr.Textbox(label="Text instruction", placeholder="e.g. Change this to deep navy", lines=2)
+            mode = gr.Radio(["composed", "image", "text"], value="composed", label="Mode")
+            top_k = gr.Slider(1, 12, value=8, step=1, label="Top K")
+            button = gr.Button("Retrieve", variant="primary")
+        with gr.Column(scale=6):
+            output = gr.HTML("<p class='paf-summary'>Results appear here.</p>")
+
+    example.change(on_example, inputs=example, outputs=instruction)
+    button.click(retrieve, inputs=[example, refs, instruction, mode, top_k], outputs=output, api_name="retrieve")
+    instruction.submit(retrieve, inputs=[example, refs, instruction, mode, top_k], outputs=output)
+
+if __name__ == "__main__":
+    demo.launch(css=CSS)

@@ -34,3 +34,12 @@ Thumbs.db
 
 # Generated report output
 report/main.pdf
+
+# Local production build
+dist/
+
+# Hugging Face Space secrets and checkpoint
+hf-space/.env
+hf-space/model/
+hf-space/__pycache__/
+hf-space/**/__pycache__/

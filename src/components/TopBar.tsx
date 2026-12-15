@@ -10,6 +10,7 @@ interface TopBarProps {
   onSelectTab: (tab: ActiveTab) => void;
   onToggleTheme: () => void;
   onTriggerUpload: () => void;
+  hiddenTabs?: ActiveTab[];
 }
 
 const NAV_ITEMS: Array<{ id: ActiveTab; label: string }> = [
@@ -26,8 +27,10 @@ export function TopBar({
   onSelectTab,
   onToggleTheme,
   onTriggerUpload,
+  hiddenTabs = [],
 }: TopBarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const visibleItems = NAV_ITEMS.filter((item) => !hiddenTabs.includes(item.id));
 
   function handleNavClick(tab: ActiveTab) {
     onSelectTab(tab);
@@ -48,7 +51,7 @@ export function TopBar({
 
         {/* Zone 2: 4 Single-line Navigation Links (desktop) */}
         <nav aria-label="Primary navigation" className="hidden items-center gap-6 md:flex">
-          {NAV_ITEMS.map((item) => {
+          {visibleItems.map((item) => {
             const isActive = activeTab === item.id;
             return (
               <button
@@ -120,7 +123,7 @@ export function TopBar({
           className="animate-slide-down border-t border-[#E0E0E7] bg-white px-4 py-3 md:hidden dark:border-[#24242C] dark:bg-[#131317]"
         >
           <div className="flex flex-col gap-1">
-            {NAV_ITEMS.map((item) => {
+            {visibleItems.map((item) => {
               const isActive = activeTab === item.id;
               return (
                 <button

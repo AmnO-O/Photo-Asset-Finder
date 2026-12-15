@@ -1,0 +1,11 @@
+node_modules
+dist
+data
+report
+plan.md
+.git
+.pytest_cache
+*.pt
+*.pth
+*.safetensors
+*.parquet

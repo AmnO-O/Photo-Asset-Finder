@@ -1,0 +1,58 @@
+---
+title: Photo Asset Finder
+emoji: 🖼️
+colorFrom: yellow
+colorTo: gray
+sdk: gradio
+sdk_version: 6.33.1
+app_file: app.py
+pinned: false
+license: mit
+short_description: Composed image retrieval with fine-tuned BGE-VL and FAISS
+---
+
+# Photo Asset Finder - composed image retrieval
+
+Single-request demo of a fine-tuned `BAAI/BGE-VL-large` retriever with a FAISS
+index.
+
+- **Model:** `BAAI/BGE-VL-large` at revision `7cd5a17978ca37a05a37f35b541e41e6cc50f9c3`,
+  fine-tuned on CIRR (projection-only training, 100 steps). Weights are in
+  `model/retriever.pt`. This is the checkpoint that scored Recall@1 0.426,
+  Recall@5 0.734 and Recall@10 0.826 on the 4,181-query CIRR validation set.
+- **Search:** `faiss.IndexFlatIP` over 37 gallery images (768-d, unit length).
+  The gallery is the PinPoint sample set. Images stay on their public CDN URLs;
+  no licensed image files are stored in this Space.
+- **Modes:** `composed` (reference images + text), `image` (reference images
+  only), `text` (text only).
+
+## Files
+
+- `app.py` - Gradio app. One function, `retrieve`, does the whole request:
+  encode the query, search FAISS, return the top K cards.
+- `build_index.py` - builds `gallery/index.faiss` and `gallery/gallery.json`
+  from the sample annotations and images. Run it from the repository root (it
+  reads the checkpoint and images from the Python project, override with
+  `--project` or `CR_PROJECT_DIR`):
+
+  ```bash
+  python hf-space/build_index.py
+  ```
+
+- `upload_space.py` - creates the Space and uploads this folder plus the
+  checkpoint (needs `HF_TOKEN` with write access in `hf-space/.env`).
+- `src/models/` - copies of `BGERetriever` and `MultiImageFusion` from the
+  project.
+
+## Hardware
+
+The default settings run on CPU (free `cpu-basic`, 2 vCPU, 16 GB RAM). A query
+takes a few seconds. For a faster demo switch the Space hardware to ZeroGPU in
+the Space settings, set the variable `SPACES_ZERO_GPU=1`, and restart. The
+`retrieve` function then runs under `spaces.GPU`.
+
+## Licence
+
+The retriever checkpoint was trained on CIRR annotations. PinPoint is used for
+evaluation only. Gallery images are shown from their public CDN URLs and are
+not redistributed here.

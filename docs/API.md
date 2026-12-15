@@ -1,0 +1,285 @@
+# API contract
+
+This repository has two HTTP interfaces:
+
+1. **Web app API** - Express server in `server.ts`, used by the React UI.
+2. **Space API** - one Gradio function in `hf-space/app.py`, used by the Hugging Face Space demo.
+
+Both use JSON, except the Space HTML result.
+
+---
+
+## 1. Web app API
+
+Base URL: `http://localhost:3000` in local dev (`PORT` and `HOST` come from the environment).
+All request and response bodies are JSON (`Content-Type: application/json`).
+
+Errors use this shape:
+
+```json
+{ "error": "human readable message" }
+```
+
+Status codes: `400` bad request body or invalid URL, `500` PinPoint dataset error,
+`502` external backend error.
+
+### Data types
+
+`GalleryAsset`
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | string | Unique asset id, e.g. `plate-01` or a PinPoint signature |
+| `title`, `collection`, `year`, `medium`, `dimensions`, `lighting`, `palette` | string | Display metadata |
+| `tags` | string[] | Lower-case keywords |
+| `kind` | `"photo"` \| `"plate"` | |
+| `imageUrl` | string? | Relative path or remote URL |
+| `poolerOutput` | number[64] | Pre-projection vector; the engine projects it to 32-d |
+| `embedding` | number[]? | Optional explicit embedding override |
+| `isCustom` | boolean? | True for images uploaded in the browser |
+
+`RetrievalRequest`
+
+| Field | Type | Notes |
+|---|---|---|
+| `referenceIds` | string[] | 0-2 gallery asset ids. Required for `composed`, `image` and `sketch` |
+| `instruction` | string | Text instruction. Required for `text`, optional for `image` |
+| `mode` | `"composed"` \| `"image"` \| `"text"` \| `"sketch"` | `sketch` uses the composed path; the drawing is sent as a reference asset |
+| `fusion` | `"mean"` \| `"attention"` | Multi-image fusion when two references are given |
+| `topK` | number | Maximum number of matches returned (>= 1) |
+| `excludeReferences` | boolean | Drop the reference assets from the result list |
+| `subsetIds` | string[]? | If given, search only inside this subset |
+| `enableRerank` | boolean | Adds the Stage 2 score with weight `fusionAlpha` |
+| `fusionAlpha` | number | 0..1. `0` means Stage 1 only, default `0.35` |
+
+`RankedMatch`: `asset` (GalleryAsset), `rank` (1-based), `stage1Score`, `stage2Score`,
+`fusedScore`, `visualAffinity`, `textAlignment`, `matchedTerms` (string[]).
+
+`RetrievalResponse`: `matches` (RankedMatch[]), `latencyMs`, `fusionWeights` (number[]),
+`galleryCount`, `mode`, `fusion`.
+
+### GET /api/health
+
+Reports the engine state. The UI uses `pinpointData` to show or hide the EDA tab.
+
+```json
+{
+  "ok": true,
+  "engine": "typescript-cir-v1",
+  "galleryCount": 18,
+  "pinpointData": false,
+  "externalBridgeConfigured": false
+}
+```
+
+- `galleryCount` is the size of `CURATED_GALLERY` (10 curated images + 8 PinPoint samples).
+- `pinpointData` is true only when a licensed file exists in `data/pinpoint-dataset/`.
+
+### GET /api/assets
+
+```json
+{ "assets": [ { "id": "plate-01", "...": "GalleryAsset fields" } ] }
+```
+
+Returns the 18 built-in curated assets.
+
+### GET /api/pinpoint-assets
+
+Query parameters: `offset` (default 0), `limit` (1-500, default 24), `all=true|1` (ignore `limit`).
+Reads `data/pinpoint-dataset/image_attribution.json`; returns an empty list when the file is missing.
+
+```json
+{ "assets": ["GalleryAsset"], "offset": 0, "limit": 24, "total": 0, "hasMore": false }
+```
+
+### GET /api/pinpoint-eda
+
+Query parameters: `limit` (1-24, default 9), `offset` (default 0), `q` (text search),
+`group` (default `All`), `length` (`short` \| `medium` \| `long` \| `all`), `refs` (`1` \| `2` \| `all`).
+
+```json
+{
+  "source": "local-disk",
+  "diskFile": "pinpoint_licensed.parquet",
+  "attributionCount": 0,
+  "queries": ["BenchmarkQuery"],
+  "assets": ["GalleryAsset"],
+  "offset": 0,
+  "limit": 9,
+  "pageIndex": 0,
+  "pageCount": 1,
+  "total": 5,
+  "datasetTotal": 5,
+  "summary": {
+    "totalQueries": 5,
+    "singleRefCount": 4,
+    "multiRefCount": 1,
+    "avgInstructionWords": 7.4,
+    "groups": [{ "key": "Context Fit", "label": "Context Fit", "count": 2 }],
+    "categories": [{ "key": "Context Fit", "label": "Context Fit", "count": 2 }],
+    "wordBuckets": [{ "key": "short", "label": "1-4 words", "count": 0 }]
+  }
+}
+```
+
+When no licensed file exists, the endpoint falls back to the 5 bundled
+`EDA_BENCHMARK_QUERIES` and returns `"source": "bundled-sample"`. The UI hides the EDA tab
+in that case.
+
+### POST /api/retrieve
+
+Request body:
+
+```json
+{
+  "request": {
+    "referenceIds": ["plate-01"],
+    "instruction": "cool overcast coastal mist and volcanic sea stack in water",
+    "mode": "composed",
+    "fusion": "attention",
+    "topK": 10,
+    "excludeReferences": true,
+    "enableRerank": true,
+    "fusionAlpha": 0.35
+  },
+  "customAssets": [],
+  "externalBackendUrl": "optional http(s) URL of a Python backend"
+}
+```
+
+- `customAssets` is optional. These are images uploaded in the browser and are added to the
+  built-in gallery for this request.
+- If `externalBackendUrl` is set, or `EXTERNAL_RETRIEVAL_API_URL` is set on the server,
+  the server forwards `request` (nothing else) as JSON to `<url>/retrieve` with an 8 s timeout.
+  A non-2xx upstream answer returns `502`. The response then has `"source": "external-python"`.
+- Otherwise the built-in TypeScript engine runs and the response has `"source": "built-in"`.
+
+Response (`200`):
+
+```json
+{
+  "source": "built-in",
+  "matches": [
+    {
+      "asset": { "id": "plate-02", "...": "GalleryAsset fields" },
+      "rank": 1,
+      "stage1Score": 0.71,
+      "stage2Score": 0.64,
+      "fusedScore": 0.69,
+      "visualAffinity": 0.70,
+      "textAlignment": 0.72,
+      "matchedTerms": ["coastal", "mist"]
+    }
+  ],
+  "latencyMs": 0.6,
+  "fusionWeights": [],
+  "galleryCount": 18,
+  "mode": "composed",
+  "fusion": "attention"
+}
+```
+
+Errors: `400` for an invalid request or a non-http(s) backend URL.
+
+### POST /api/evaluate
+
+Runs the five-query benchmark (`BENCHMARK_QUERIES`) on `CURATED_GALLERY`.
+
+Request body (all fields optional):
+
+```json
+{ "enableRerank": true, "fusionAlpha": 0.35, "fusion": "attention" }
+```
+
+Response (`200`) is an `EvaluationSummary`:
+
+```json
+{
+  "metrics": {
+    "Recall@1": 0.8, "Precision@1": 0.8, "mAP@1": 0.8, "Hit@1": 0.8,
+    "Recall@5": 0.8, "Hit@5": 0.8, "Recall@10": 0.8, "Hit@10": 0.8, "mAP@10": 0.8,
+    "SubsetRecall@1": 0.8, "SubsetRecall@5": 0.8, "subset_queries": 5, "queries": 5
+  },
+  "perQuery": [
+    {
+      "queryId": "cirr-001",
+      "protocol": "cirr",
+      "group": "environment-shift",
+      "instruction": "cool overcast coastal mist and volcanic sea stack in water",
+      "referenceIds": ["plate-01"],
+      "positiveIds": ["plate-02"],
+      "negativeIds": ["plate-03", "plate-06"],
+      "topPredictions": ["plate-02", "...", "..."],
+      "rankedIds": ["..."],
+      "positiveRanks": [{ "id": "plate-02", "rank": 1 }],
+      "negativeRanks": [{ "id": "plate-03", "rank": 5 }],
+      "hitAt1": true, "hitAt3": true, "hitAt5": true, "hitAt10": true,
+      "reciprocalRank": 1
+    }
+  ]
+}
+```
+
+`perQuery` has one entry per benchmark query. Metrics are averaged over all queries
+(`mAP@K` and `Hit@K` for K = 1, 3, 5, 10). The Studio Benchmarks panel calls the same
+code directly in the browser, so it gives the same numbers.
+
+---
+
+## 2. Space API (`hf-space/app.py`)
+
+The Hugging Face Space runs one Gradio function, `retrieve`, exposed as `api_name="retrieve"`.
+It loads the fine-tuned `BAAI/BGE-VL-large` checkpoint and searches `gallery/index.faiss`
+with FAISS `IndexFlatIP` (37 images, 768-d).
+
+### Inputs (in order)
+
+| Position | Field | Type | Notes |
+|---|---|---|---|
+| 0 | `example_label` | string | A label from `gallery.json` `examples[].label`, or the exact string `"Custom upload (use the file picker below)"` |
+| 1 | `ref_files` | filepath[] \| null | 1-2 reference images. Ignored when an example is chosen |
+| 2 | `instruction` | string | Text instruction. Empty uses the example's instruction |
+| 3 | `mode` | `"composed"` \| `"image"` \| `"text"` | |
+| 4 | `top_k` | number | 1-12 |
+
+Output: one HTML string. On error it contains `<p class="paf-error">...</p>`;
+on success it lists `<b>#rank</b>`, the score, the image URL and the image id.
+
+Rules: `text` needs an instruction; `composed` and `image` need 1-2 reference images;
+`composed` also needs an instruction. Reference images of the chosen example are
+removed from its own results.
+
+### Calling it over HTTP (Gradio REST)
+
+Endpoint: `POST https://<space-host>/gradio_api/call/retrieve`
+
+```bash
+# 1. Start the call; the answer contains an event_id
+curl -s -X POST https://<space-host>/gradio_api/call/retrieve \
+  -H "Content-Type: application/json" \
+  -d '{"data": ["query_00043 - Change this to deep navy", null, "", "composed", 8]}'
+
+# 2. Read the result (server-sent events; the last "data:" line holds the HTML)
+curl -s https://<space-host>/gradio_api/call/retrieve/<event_id>
+```
+
+File uploads in the REST API need the Gradio upload endpoint first
+(`POST /gradio_api/upload`), then pass the returned path in `ref_files`. From the Gradio
+web page the file picker handles this for you.
+
+### Example labels
+
+Each label comes from `hf-space/gallery/gallery.json`:
+
+```
+query_00001 - Show a dress appropriate for this place
+query_00043 - Change this to deep navy
+query_00729 - bedroom, same aesthetic
+query_00424 - Use traditional pots
+```
+
+### Error responses from the Space HTTP layer
+
+The Gradio layer itself returns `422` for a missing or badly typed input. Missing
+checkpoint or missing `gallery/index.faiss` raises at start-up and appears in the Space
+build logs.

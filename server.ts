@@ -57,7 +57,16 @@ function makePoolerFromSig(sig: string): number[] {
   return vec;
 }
 
-const PINPOINT_DIR = path.resolve(__dirname, 'data', 'pinpoint-dataset');
+const PINPOINT_DIR = process.env.PINPOINT_DIR
+  ? path.resolve(process.env.PINPOINT_DIR)
+  : path.resolve(__dirname, 'data', 'pinpoint-dataset');
+
+/** True only when a licensed PinPoint file is present on local disk. */
+function hasPinpointData(): boolean {
+  if (!fs.existsSync(PINPOINT_DIR)) return false;
+  const files = ['pinpoint_licensed.parquet', 'pinpoint_sample.json', 'annotations.json', 'test.json', 'queries.json', 'image_attribution.json'];
+  return files.some((name) => fs.existsSync(path.join(PINPOINT_DIR, name)));
+}
 
 interface PinpointRawRow {
   query_id: string;
@@ -315,6 +324,7 @@ async function startServer() {
       ok: true,
       engine: 'typescript-cir-v1',
       galleryCount: CURATED_GALLERY.length,
+      pinpointData: hasPinpointData(),
       externalBridgeConfigured: Boolean(process.env.EXTERNAL_RETRIEVAL_API_URL),
     });
   });
@@ -461,7 +471,8 @@ async function startServer() {
     }
   });
 
-  if (process.env.NODE_ENV === 'production') {
+  const isProduction = process.env.NODE_ENV === 'production' || process.argv.includes('--production');
+  if (isProduction) {
     const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {

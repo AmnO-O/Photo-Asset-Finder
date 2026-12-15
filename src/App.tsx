@@ -45,6 +45,7 @@ export function App() {
   const [subsetEnabled, setSubsetEnabled] = useState(false);
   const [subsetIds, setSubsetIds] = useState<string[]>(['plate-01', 'plate-02', 'plate-04', 'plate-06']);
   const [externalBackendUrl, setExternalBackendUrl] = useState('');
+  const [pinpointAvailable, setPinpointAvailable] = useState(false);
 
   const [results, setResults] = useState<RetrievalResponse | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -149,6 +150,22 @@ export function App() {
       externalBackendUrl,
     ]
   );
+
+  // Hide the PinPoint EDA panel when the licensed dataset is not on the server.
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/health')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { ok?: boolean; pinpointData?: boolean } | null) => {
+        if (!cancelled && data?.ok) setPinpointAvailable(Boolean(data.pinpointData));
+      })
+      .catch(() => {
+        // Keep the EDA panel hidden when the health check fails.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Run initial query on first mount so the Studio opens populated
   useEffect(() => {
@@ -336,6 +353,7 @@ export function App() {
         onSelectTab={setActiveTab}
         onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
         onTriggerUpload={() => setActiveTab('gallery')}
+        hiddenTabs={pinpointAvailable ? [] : ['eda']}
       />
 
       <main key={activeTab} className="flex-1 animate-fade-in">
@@ -391,7 +409,7 @@ export function App() {
           />
         )}
 
-        {activeTab === 'eda' && (
+        {activeTab === 'eda' && pinpointAvailable && (
           <EdaView
             gallery={gallery}
             onImportPinpointData={handleImportPinpointData}

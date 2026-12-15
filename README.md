@@ -67,3 +67,23 @@ python -m pytest -v tests/test_stage0_stage1.py
 1. Upload or import `notebooks/kaggle_stage0_stage1.ipynb` on Kaggle.
 2. Enable **Internet** and **GPU T4**, and attach the **CIRR** dataset as Input.
 3. Run all cells to clone this repo, build the Stage 0 pooler cache, run zero-shot baseline evaluation, fine-tune Stage 1, and compare before/after metrics.
+
+## Web Demo Deployment
+
+The React + Express demo (`server.ts`, `src/`) runs without a GPU or model file.
+
+```bash
+npm ci
+npm run build
+npm start        # serves dist/ on http://localhost:3000 (works on Windows, macOS and Linux)
+```
+
+- `PORT` and `HOST` come from the environment (default `0.0.0.0:3000`).
+- `Dockerfile` builds the same app in a container.
+- `render.yaml` deploys it on Render's free web service: push the repo, then choose **New → Blueprint** on Render.
+- The PinPoint EDA tab appears only when a file exists in `data/pinpoint-dataset/`. On a public host that folder is absent, so the tab stays hidden and the licensed data stays private.
+
+## API Contract
+
+See [`docs/API.md`](docs/API.md) for the web app endpoints and the Hugging Face Space
+retrieval endpoint. The Space source lives in [`hf-space/`](hf-space/).
