@@ -43,3 +43,6 @@ hf-space/.env
 hf-space/model/
 hf-space/__pycache__/
 hf-space/**/__pycache__/
+
+# Space gallery index is generated but small and needed to run
+!hf-space/gallery/index.faiss
