@@ -30,8 +30,11 @@ index.
 
 ## Files
 
-- `app.py` - Gradio app. One function, `retrieve`, does the whole request:
-  encode the query, search FAISS, return the top K cards.
+- `app.py` - Gradio app. `retrieve` is the UI entry point and `retrieve_api`
+  takes one JSON string (base64 reference images + instruction + mode + top K)
+  for the Photo Asset Finder web adapter. Both share `run_query`: encode the
+  query, search FAISS, return the top K cards with `data-id`, `data-score`,
+  `data-url` attributes.
 - `build_index.py` - builds `gallery/index.faiss` and `gallery/gallery.json`
   from the sample annotations and images. Run it from the repository root (it
   reads the checkpoint and images from the Python project, override with

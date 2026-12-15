@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { X, Search, SlidersHorizontal, ArrowUpRight, Upload } from 'lucide-react';
 import type {
   BenchmarkQuery,
+  EngineBackend,
   FusionPolicy,
   GalleryAsset,
   PresetQuery,
@@ -46,6 +47,8 @@ interface StudioViewProps {
   onClearBenchmark?: () => void;
   topKChoice?: 5 | 10 | 20 | 'all';
   onChangeTopKChoice?: (k: 5 | 10 | 20 | 'all') => void;
+  backend?: EngineBackend;
+  onChangeBackend?: (backend: EngineBackend) => void;
 }
 
 export function StudioView({
@@ -81,6 +84,8 @@ export function StudioView({
   onClearBenchmark,
   topKChoice = 'all',
   onChangeTopKChoice,
+  backend = 'builtin',
+  onChangeBackend,
 }: StudioViewProps) {
   const refUploadInput0 = useRef<HTMLInputElement>(null);
   const refUploadInput1 = useRef<HTMLInputElement>(null);
@@ -146,6 +151,46 @@ export function StudioView({
             <p className="mt-1.5 text-sm leading-relaxed text-[#686875] dark:text-[#9CA3AF]">
               Pair one or two reference plates with a transformation instruction to search the indexed gallery.
             </p>
+          </div>
+
+          {/* Retrieval Engine Switcher */}
+          <div className="space-y-2 border-t border-[#EDEDF2] pt-5 dark:border-[#22222A]">
+            <span className="micro-label block">Retrieval Engine</span>
+            <div
+              role="tablist"
+              aria-label="Retrieval engine"
+              className="grid grid-cols-2 gap-1 rounded-xl border border-[#E6E6EC] bg-[#F1F1F5] p-1 dark:border-[#26262F] dark:bg-[#0A0A0C]"
+            >
+              {([
+                { id: 'builtin', label: 'Built-in engine' },
+                { id: 'huggingface', label: 'BGE-VL · HF Space' },
+              ] as Array<{ id: EngineBackend; label: string }>).map((item) => {
+                const active = backend === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    disabled={isLoading}
+                    onClick={() => onChangeBackend?.(item.id)}
+                    className={`whitespace-nowrap rounded-lg px-2 py-2 text-[11px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-[#F2B705] disabled:opacity-50 ${
+                      active
+                        ? 'bg-[#F2B705] font-semibold text-[#0A0A0C] shadow-sm'
+                        : 'text-[#52525E] hover:text-[#111114] dark:text-[#9CA3AF] dark:hover:text-[#F4F4F6]'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+            {backend === 'huggingface' && (
+              <p className="text-[11px] leading-relaxed text-[#686875] dark:text-[#9CA3AF]">
+                Runs the fine-tuned BGE-VL model on Hugging Face ZeroGPU over 37 PinPoint sample images,
+                replacing the 18-asset gallery below. The first query can take longer while the model wakes up.
+              </p>
+            )}
           </div>
 
           {/* Retrieval Mode Switcher */}
@@ -376,7 +421,8 @@ export function StudioView({
             </div>
           </div>
 
-          {/* Stage 2 Rerank & Search Controls */}
+          {/* Stage 2 Rerank & Search Controls (built-in engine only) */}
+          {backend === 'builtin' && (
           <div className="space-y-4 border-t border-[#EDEDF2] pt-5 dark:border-[#22222A]">
             <div className="flex items-center gap-2 text-xs font-medium text-[#4B4B57] dark:text-[#D4D4D8]">
               <SlidersHorizontal className="h-3.5 w-3.5 text-[#686875] dark:text-[#9CA3AF]" aria-hidden="true" />
@@ -459,6 +505,7 @@ export function StudioView({
               )}
             </div>
           </div>
+          )}
         </aside>
 
         {/* Right Ranked Contact Sheet */}
@@ -473,7 +520,9 @@ export function StudioView({
                 {results ? (
                   <span className="font-mono tabular-nums">
                     Showing {displayedMatches.length} of {results.matches.length} candidates ({results.galleryCount} indexed) ·{' '}
-                    {results.latencyMs.toFixed(1)} ms · {results.mode}
+                    {results.latencyMs >= 1000 ? `${(results.latencyMs / 1000).toFixed(1)} s` : `${results.latencyMs.toFixed(1)} ms`} ·{' '}
+                    {results.source === 'huggingface-space' ? 'BGE-VL · HF Space · ' : ''}
+                    {results.mode}
                     {results.mode !== 'text' && referenceIds.length === 2 ? ` · ${results.fusion}` : ''}
                   </span>
                 ) : (

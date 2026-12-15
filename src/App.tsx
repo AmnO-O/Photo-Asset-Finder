@@ -4,6 +4,7 @@ import { runRetrievalPipeline } from './core/retrieval';
 import { extractImageAssetFromFile } from './utils/imageFeatures';
 import type {
   BenchmarkQuery,
+  EngineBackend,
   FusionPolicy,
   GalleryAsset,
   PresetQuery,
@@ -45,6 +46,7 @@ export function App() {
   const [subsetEnabled, setSubsetEnabled] = useState(false);
   const [subsetIds, setSubsetIds] = useState<string[]>(['plate-01', 'plate-02', 'plate-04', 'plate-06']);
   const [externalBackendUrl, setExternalBackendUrl] = useState('');
+  const [modelBackend, setModelBackend] = useState<EngineBackend>('builtin');
   const [pinpointAvailable, setPinpointAvailable] = useState(false);
 
   const [results, setResults] = useState<RetrievalResponse | null>(null);
@@ -70,12 +72,13 @@ export function App() {
   }, [theme]);
 
   const executeRetrieval = useCallback(
-    async (overrides?: Partial<RetrievalRequest> & { galleryOverride?: GalleryAsset[]; customAssetsOverride?: GalleryAsset[] }) => {
+    async (overrides?: Partial<RetrievalRequest> & { galleryOverride?: GalleryAsset[]; customAssetsOverride?: GalleryAsset[]; backendOverride?: EngineBackend }) => {
       const activeMode = overrides?.mode ?? mode;
       const activeRefs = overrides?.referenceIds ?? referenceIds;
       const activeInstr = overrides?.instruction ?? instruction;
       const activeGallery = overrides?.galleryOverride ?? gallery;
       const activeCustom = overrides?.customAssetsOverride ?? customAssets;
+      const activeBackend = overrides?.backendOverride ?? modelBackend;
 
       if (activeMode !== 'text' && activeRefs.length === 0) {
         setError('Select at least one reference plate or switch to Text mode.');
@@ -83,6 +86,10 @@ export function App() {
       }
       if (activeMode === 'text' && activeInstr.trim().length === 0) {
         setError('Enter a text query to search the gallery.');
+        return;
+      }
+      if (activeBackend === 'huggingface' && activeMode === 'composed' && activeInstr.trim().length === 0) {
+        setError('The Hugging Face model needs a text instruction in Composed mode. Use Image mode or add text.');
         return;
       }
 
@@ -110,6 +117,26 @@ export function App() {
       setError(null);
 
       try {
+        if (activeBackend === 'huggingface') {
+          // Fine-tuned BGE-VL behind the Hugging Face Space. No local fallback on error.
+          const res = await fetch('/api/hf-retrieve', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              referenceIds: activeRefs,
+              instruction: activeInstr,
+              mode: activeMode,
+              topK: topKChoice === 'all' ? 8 : topKChoice,
+              customAssets: activeCustom,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.error || `Server responded with ${res.status}`);
+          }
+          setResults(data as RetrievalResponse);
+          return;
+        }
         const res = await fetch('/api/retrieve', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -125,7 +152,10 @@ export function App() {
         }
         setResults(data as RetrievalResponse);
       } catch (err) {
-        if (externalBackendUrl) {
+        if (activeBackend === 'huggingface') {
+          setResults(null);
+          setError(err instanceof Error ? err.message : 'Hugging Face model error');
+        } else if (externalBackendUrl) {
           setError(err instanceof Error ? err.message : 'External inference error');
         } else {
           const localRes = runRetrievalPipeline(activeGallery, requestPayload);
@@ -148,6 +178,8 @@ export function App() {
       fusionAlpha,
       customAssets,
       externalBackendUrl,
+      modelBackend,
+      topKChoice,
     ]
   );
 
@@ -406,6 +438,12 @@ export function App() {
             onClearBenchmark={() => setActiveBenchmark(null)}
             topKChoice={topKChoice}
             onChangeTopKChoice={setTopKChoice}
+            backend={modelBackend}
+            onChangeBackend={(next) => {
+              if (next === modelBackend) return;
+              setModelBackend(next);
+              void executeRetrieval({ backendOverride: next });
+            }}
           />
         )}
 

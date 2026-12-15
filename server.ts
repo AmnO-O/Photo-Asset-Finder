@@ -8,7 +8,7 @@ import { BENCHMARK_QUERIES, CURATED_GALLERY, EDA_BENCHMARK_QUERIES } from './src
 import { runRetrievalPipeline } from './src/core/retrieval';
 import { runBenchmarkSuite } from './src/core/evaluate';
 import { getWordBucket, parsePinpointAnnotationsJson, type PinpointAttributionEntry } from './src/core/eda';
-import type { BenchmarkQuery, GalleryAsset, RetrievalRequest } from './src/core/types';
+import type { BenchmarkQuery, GalleryAsset, RankedMatch, RetrievalRequest } from './src/core/types';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -315,6 +315,121 @@ function isValidExternalUrl(rawUrl: string): boolean {
   }
 }
 
+/** Hugging Face Space adapter: one call per query, Gradio REST API. */
+const HF_SPACE_URL = (process.env.HF_SPACE_URL || 'https://amno-o-photo-asset-finder.hf.space').replace(/\/+$/, '');
+const HF_TIMEOUT_MS = Number(process.env.HF_TIMEOUT_MS || 180000);
+
+interface HfImage {
+  bytes: Uint8Array;
+  filename: string;
+  mime: string;
+}
+
+interface HfCard {
+  id: string;
+  score: number;
+  url: string;
+}
+
+function makeHfImage(asset: GalleryAsset, buffer: Buffer, mime: string): HfImage {
+  const ext = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
+  return { bytes: new Uint8Array(buffer), filename: `${asset.id.replace(/[^a-zA-Z0-9._-]/g, '_')}.${ext}`, mime };
+}
+
+/** Read the photo for a reference asset: data URL, bundled /images file, or remote URL. */
+async function loadAssetImage(asset: GalleryAsset): Promise<HfImage | null> {
+  const url = (asset.imageUrl ?? '').trim();
+  if (!url) return null;
+  const dataMatch = /^data:([^;,]+)?(;base64)?,(.*)$/s.exec(url);
+  if (dataMatch) {
+    const mime = dataMatch[1] || 'image/jpeg';
+    const buffer = dataMatch[2]
+      ? Buffer.from(dataMatch[3], 'base64')
+      : Buffer.from(decodeURIComponent(dataMatch[3]), 'utf-8');
+    return makeHfImage(asset, buffer, mime);
+  }
+  if (url.startsWith('/images/')) {
+    const name = path.basename(url);
+    const file = [path.join(__dirname, 'dist', 'images', name), path.join(__dirname, 'public', 'images', name)].find((p) => fs.existsSync(p));
+    if (!file) return null;
+    return makeHfImage(asset, fs.readFileSync(file), 'image/jpeg');
+  }
+  if (/^https?:\/\//i.test(url)) {
+    const resp = await fetch(url, { signal: AbortSignal.timeout(20000) });
+    if (!resp.ok) return null;
+    const mime = (resp.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
+    return makeHfImage(asset, Buffer.from(await resp.arrayBuffer()), mime);
+  }
+  return null;
+}
+
+function decodeHtmlEntities(text: string): string {
+  return text
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#x27;/g, "'");
+}
+
+/** One JSON-string call to the Space's retrieve_api function; images travel as data URLs. */
+async function hfCallRetrieve(
+  spaceUrl: string,
+  refDataUrls: string[],
+  instruction: string,
+  mode: 'composed' | 'image' | 'text',
+  topK: number
+): Promise<string> {
+  const payload = JSON.stringify({ refs: refDataUrls, instruction, mode, top_k: topK });
+  const start = await fetch(`${spaceUrl}/gradio_api/call/retrieve_api`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ data: [payload] }),
+    signal: AbortSignal.timeout(30000),
+  });
+  if (!start.ok) throw new Error(`Space call failed with HTTP ${start.status}`);
+  const { event_id: eventId } = (await start.json()) as { event_id?: string };
+  if (!eventId) throw new Error('Space did not return an event id');
+  const resp = await fetch(`${spaceUrl}/gradio_api/call/retrieve_api/${eventId}`, {
+    signal: AbortSignal.timeout(HF_TIMEOUT_MS),
+  });
+  if (!resp.ok) throw new Error(`Space result failed with HTTP ${resp.status}`);
+  const body = await resp.text();
+  let event = '';
+  for (const line of body.split(/\r?\n/)) {
+    if (line.startsWith('event:')) {
+      event = line.slice(6).trim();
+    } else if (line.startsWith('data:')) {
+      const value = line.slice(5).trim();
+      if (event === 'error') {
+        let message = value || 'Space returned an error';
+        try {
+          const parsed = JSON.parse(value) as { error?: string; title?: string };
+          message = parsed.error || parsed.title || message;
+        } catch {
+          // Keep the raw message when it is not JSON.
+        }
+        throw new Error(message);
+      }
+      if (event === 'complete') {
+        const payload = JSON.parse(value) as unknown[];
+        return typeof payload?.[0] === 'string' ? payload[0] : '';
+      }
+    }
+  }
+  throw new Error('Space returned no result');
+}
+
+function parseHfCards(html: string): HfCard[] {
+  const cards: HfCard[] = [];
+  const re = /<div class="paf-card" data-id="([^"]+)" data-score="([0-9.]+)" data-url="([^"]+)"/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(html))) {
+    cards.push({ id: match[1], score: Number(match[2]), url: match[3] });
+  }
+  return cards;
+}
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '12mb' }));
@@ -449,6 +564,99 @@ async function startServer() {
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Retrieval failed';
       return res.status(400).json({ error: message });
+    }
+  });
+
+  app.post('/api/hf-retrieve', async (req, res) => {
+    try {
+      const body = req.body as {
+        referenceIds?: string[];
+        instruction?: string;
+        mode?: string;
+        topK?: number;
+        customAssets?: GalleryAsset[];
+      };
+      const rawMode = String(body.mode ?? 'composed');
+      const instruction = String(body.instruction ?? '').trim();
+      const refIds = Array.isArray(body.referenceIds) ? body.referenceIds.slice(0, 2) : [];
+      const spaceUrl = (process.env.HF_SPACE_URL || HF_SPACE_URL).replace(/\/+$/, '');
+
+      // The Space has three modes. Sketch becomes composed (with text) or image (without).
+      const hfMode: 'composed' | 'image' | 'text' =
+        rawMode === 'text' ? 'text' : rawMode === 'image' ? 'image' : rawMode === 'sketch' ? (instruction ? 'composed' : 'image') : 'composed';
+      if (hfMode === 'text' && !instruction) return res.status(400).json({ error: 'Text mode needs a text instruction.' });
+      if (hfMode === 'composed' && !instruction) {
+        return res.status(400).json({ error: 'Composed mode needs a text instruction. Use Image mode when you have no text.' });
+      }
+      if (hfMode !== 'text' && refIds.length === 0) {
+        return res.status(400).json({ error: 'Choose a photo reference or upload an image first.' });
+      }
+
+      const combinedGallery = [...CURATED_GALLERY, ...(Array.isArray(body.customAssets) ? body.customAssets : [])];
+      const byId = new Map(combinedGallery.map((asset) => [asset.id, asset]));
+      const images: HfImage[] = [];
+      for (const id of refIds) {
+        const asset = byId.get(id);
+        if (!asset) return res.status(400).json({ error: `Unknown reference asset: ${id}` });
+        const image = await loadAssetImage(asset);
+        if (!image) {
+          return res.status(400).json({
+            error: `"${asset.title}" has no photo to send to the model. Pick a photo asset or upload an image.`,
+          });
+        }
+        images.push(image);
+      }
+
+      const topK = Math.min(12, Math.max(1, Math.round(Number(body.topK) || 8)));
+      const t0 = performance.now();
+      const refDataUrls = images.map((img) => `data:${img.mime};base64,${Buffer.from(img.bytes).toString('base64')}`);
+      const html = await hfCallRetrieve(spaceUrl, refDataUrls, instruction, hfMode, topK);
+      const cards = parseHfCards(html);
+      if (cards.length === 0) {
+        const errorMatch = /<p class="paf-error">([^<]+)<\/p>/.exec(html);
+        return res.status(502).json({ error: errorMatch ? decodeHtmlEntities(errorMatch[1]) : 'The Space returned no results.' });
+      }
+      const latencyMs = performance.now() - t0;
+      const matches: RankedMatch[] = cards.map((card, index) => {
+        const shortId = card.id.slice(0, 8);
+        const asset: GalleryAsset = {
+          id: `hf:${card.id}`,
+          title: `BGE-VL match ${index + 1} (${shortId})`,
+          collection: 'Hugging Face Space gallery',
+          year: '2026',
+          medium: 'PinPoint sample',
+          dimensions: 'Remote URL',
+          lighting: 'ZeroGPU result',
+          palette: 'PinPoint sample',
+          tags: ['huggingface', 'bge-vl', 'pinpoint'],
+          kind: 'photo',
+          imageUrl: card.url,
+          poolerOutput: new Array<number>(64).fill(0),
+        };
+        return {
+          asset,
+          rank: index + 1,
+          stage1Score: card.score,
+          stage2Score: card.score,
+          fusedScore: card.score,
+          visualAffinity: card.score,
+          textAlignment: card.score,
+          matchedTerms: [],
+        };
+      });
+      return res.json({
+        source: 'huggingface-space',
+        spaceUrl,
+        matches,
+        latencyMs,
+        fusionWeights: [],
+        galleryCount: 37,
+        mode: rawMode,
+        fusion: 'mean',
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Hugging Face retrieval failed';
+      return res.status(502).json({ error: message });
     }
   });
 

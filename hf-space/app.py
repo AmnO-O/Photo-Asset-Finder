@@ -5,12 +5,20 @@ One request: reference image(s) + text instruction -> ranked gallery images.
 Model: BAAI/BGE-VL-large fine-tuned on CIRR (retriever.pt, see build_index.py).
 Search: FAISS IndexFlatIP over the 768-d gallery embeddings in gallery/index.faiss.
 Images stay on their public CDN URLs; the Space does not store licensed images.
+
+Two entry points share the same retrieval code:
+- retrieve: the Gradio UI (example query or uploaded files).
+- retrieve_api: a JSON-string API used by the Photo Asset Finder web app, so the
+  web server can send reference images as base64 data URLs in one call.
 """
+import base64
+import binascii
 import json
 import os
 import tempfile
 import time
 import urllib.request
+import uuid
 from pathlib import Path
 
 import faiss
@@ -74,28 +82,47 @@ def error_html(message: str) -> str:
     return f'<p class="paf-error">{message}</p>'
 
 
-def retrieve(example_label, ref_files, instruction, mode, top_k):
+def decode_data_urls(items) -> list[str]:
+    """Write base64 image data URLs to temp files and return their paths."""
+    paths = []
+    for item in (items or [])[:2]:
+        if not isinstance(item, str) or not item.startswith("data:"):
+            raise ValueError("Each reference image must be a data URL")
+        header, _, data = item.partition(",")
+        mime = header[5:].split(";")[0].strip() or "image/jpeg"
+        ext = {"image/png": "png", "image/webp": "webp"}.get(mime, "jpg")
+        try:
+            raw = base64.b64decode(data, validate=False)
+        except (binascii.Error, ValueError) as exc:
+            raise ValueError("Reference image is not valid base64") from exc
+        if not raw:
+            raise ValueError("Reference image is empty")
+        dest = Path(tempfile.gettempdir()) / f"paf-ref-{uuid.uuid4().hex}.{ext}"
+        dest.write_bytes(raw)
+        paths.append(str(dest))
+    return paths
+
+
+def run_query(ref_paths, instruction, mode, top_k, example=None):
+    """Encode one query, search FAISS and return the HTML result grid."""
     start = time.perf_counter()
     instruction = (instruction or "").strip()
-    example = EXAMPLE_BY_LABEL.get(example_label)
-    exclude = set()
-    try:
-        if example is not None:
-            ref_paths = [fetch_image(image_id) for image_id in example["reference_ids"]]
-            exclude = set(example["reference_ids"])
-            if not instruction:
-                instruction = example["instruction"]
-        else:
-            ref_paths = [p for p in (ref_files or []) if p][:2]
-    except Exception as exc:  # network error on the example reference image
-        return error_html(f"Could not download the example reference image: {exc}. Upload an image instead.")
+    exclude = set(example["reference_ids"]) if example is not None else set()
 
+    if mode not in {"composed", "image", "text"}:
+        return error_html("Mode must be composed, image or text.")
     if mode == "text" and not instruction:
         return error_html("Text mode needs a text instruction.")
     if mode != "text" and not ref_paths:
         return error_html("Choose an example query or upload 1-2 reference images.")
     if mode == "composed" and not instruction:
         return error_html("Composed mode needs a text instruction. Use Image only if you have no text.")
+
+    try:
+        k = int(top_k)
+    except (TypeError, ValueError):
+        k = 8
+    k = max(1, min(12, k))
 
     state = load()
     model, index = state["model"], state["index"]
@@ -108,14 +135,16 @@ def retrieve(example_label, ref_files, instruction, mode, top_k):
                 pixels = model.pixels(ref_paths)
                 mask = torch.ones(1, len(ref_paths), dtype=torch.bool)
                 query = model.encode_query(pixels[None], tokens, mask, mode)
-        k = int(top_k)
         fetch_n = min(index.ntotal, k + len(exclude))
         scores, rows = index.search(query.float().cpu().numpy().astype("float32"), fetch_n)
     except Exception as exc:
         return error_html(f"Retrieval failed: {exc}")
 
-    ids = [GALLERY["images"][int(i)]["id"] for i in rows[0] if GALLERY["images"][int(i)]["id"] not in exclude]
-    ranked = [(idx, float(score)) for idx, score in zip(rows[0], scores[0]) if GALLERY["images"][int(idx)]["id"] not in exclude][:k]
+    ranked = [
+        (idx, float(score))
+        for idx, score in zip(rows[0], scores[0])
+        if GALLERY["images"][int(idx)]["id"] not in exclude
+    ][:k]
     elapsed = time.perf_counter() - start
     if not ranked:
         return error_html("No results after filtering the reference images.")
@@ -129,7 +158,8 @@ def retrieve(example_label, ref_files, instruction, mode, top_k):
             if role in {"positive", "negative"}:
                 tag = f'<span class="paf-tag paf-{role}">{role} (sample)</span>'
         cards.append(
-            f'<div class="paf-card"><img src="{img["url"]}" alt="{img["id"]}" referrerpolicy="no-referrer" loading="lazy"/>'
+            f'<div class="paf-card" data-id="{img["id"]}" data-score="{score:.3f}" data-url="{img["url"]}">'
+            f'<img src="{img["url"]}" alt="{img["id"]}" referrerpolicy="no-referrer" loading="lazy"/>'
             f'<div class="paf-meta"><b>#{rank}</b><span class="paf-score">{score:.3f}</span>{tag}'
             f'<div class="paf-id">{img["id"][:12]}...</div></div></div>'
         )
@@ -140,10 +170,46 @@ def retrieve(example_label, ref_files, instruction, mode, top_k):
     return header + '<div class="paf-grid">' + "".join(cards) + "</div>"
 
 
+def retrieve(example_label, ref_files, instruction, mode, top_k):
+    """Gradio UI entry point."""
+    instruction = (instruction or "").strip()
+    example = EXAMPLE_BY_LABEL.get(example_label)
+    try:
+        if example is not None:
+            ref_paths = [fetch_image(image_id) for image_id in example["reference_ids"]]
+            if not instruction:
+                instruction = example["instruction"]
+        else:
+            ref_paths = [p for p in (ref_files or []) if p][:2]
+    except Exception as exc:  # network error on the example reference image
+        return error_html(f"Could not download the example reference image: {exc}. Upload an image instead.")
+    return run_query(ref_paths, instruction, mode, top_k, example)
+
+
+def retrieve_api(payload_json):
+    """JSON-string entry point used by the web app adapter.
+
+    Input JSON: {"refs": ["data:image/jpeg;base64,..."], "instruction": "...",
+                 "mode": "composed|image|text", "top_k": 8}
+    """
+    try:
+        payload = json.loads(payload_json or "{}")
+        ref_paths = decode_data_urls(payload.get("refs") or [])
+        return run_query(
+            ref_paths,
+            payload.get("instruction", ""),
+            payload.get("mode", "composed"),
+            payload.get("top_k", 8),
+        )
+    except Exception as exc:
+        return error_html(f"Invalid request: {exc}")
+
+
 if os.environ.get("SPACES_ZERO_GPU", "0") == "1":
     import spaces
 
     retrieve = spaces.GPU(duration=60)(retrieve)
+    retrieve_api = spaces.GPU(duration=60)(retrieve_api)
 
 
 def on_example(label):
@@ -196,6 +262,12 @@ with gr.Blocks(title="Photo Asset Finder - Composed Image Retrieval") as demo:
     example.change(on_example, inputs=example, outputs=instruction)
     button.click(retrieve, inputs=[example, refs, instruction, mode, top_k], outputs=output, api_name="retrieve")
     instruction.submit(retrieve, inputs=[example, refs, instruction, mode, top_k], outputs=output)
+
+    # Hidden JSON entry point for other apps (Photo Asset Finder web adapter).
+    api_payload = gr.Textbox(value="", visible=False)
+    api_output = gr.HTML(value="", visible=False)
+    api_button = gr.Button(visible=False)
+    api_button.click(retrieve_api, inputs=[api_payload], outputs=[api_output], api_name="retrieve_api")
 
 if __name__ == "__main__":
     demo.launch(css=CSS)

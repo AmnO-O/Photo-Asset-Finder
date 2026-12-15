@@ -81,6 +81,9 @@ npm start        # serves dist/ on http://localhost:3000 (works on Windows, macO
 - `PORT` and `HOST` come from the environment (default `0.0.0.0:3000`).
 - `Dockerfile` builds the same app in a container.
 - `render.yaml` deploys it on Render's free web service: push the repo, then choose **New → Blueprint** on Render.
+- The Studio's engine switch (`Built-in engine` / `BGE-VL · HF Space`) calls the
+  Hugging Face Space through `/api/hf-retrieve`. Set `HF_SPACE_URL` to use another
+  Space; the default is `https://amno-o-photo-asset-finder.hf.space`.
 - The PinPoint EDA tab appears only when a file exists in `data/pinpoint-dataset/`. On a public host that folder is absent, so the tab stays hidden and the licensed data stays private.
 
 ## API Contract

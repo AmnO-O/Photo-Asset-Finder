@@ -1,4 +1,5 @@
 export type RetrievalMode = 'composed' | 'image' | 'text' | 'sketch';
+export type EngineBackend = 'builtin' | 'huggingface';
 export type FusionPolicy = 'mean' | 'attention';
 export type AssetKind = 'photo' | 'plate';
 
@@ -46,6 +47,8 @@ export interface RankedMatch {
 }
 
 export interface RetrievalResponse {
+  /** 'built-in' | 'external-python' | 'huggingface-space' when returned by the server */
+  source?: string;
   matches: RankedMatch[];
   latencyMs: number;
   fusionWeights: number[];

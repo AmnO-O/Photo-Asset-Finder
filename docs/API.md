@@ -181,6 +181,43 @@ Response (`200`):
 
 Errors: `400` for an invalid request or a non-http(s) backend URL.
 
+### POST /api/hf-retrieve
+
+Runs one query on the fine-tuned BGE-VL model through the Hugging Face Space
+(ZeroGPU). The server converts the reference photos to base64 data URLs, sends
+one JSON request to the Space's `retrieve_api`, and maps the returned cards into
+`RankedMatch` objects. Space URL: `HF_SPACE_URL` environment variable, default
+`https://amno-o-photo-asset-finder.hf.space`. Timeout: `HF_TIMEOUT_MS`, default
+180000 ms.
+
+Request body:
+
+```json
+{
+  "referenceIds": ["plate-01"],
+  "instruction": "cool overcast coastal mist and volcanic sea stack in water",
+  "mode": "composed",
+  "topK": 8,
+  "customAssets": []
+}
+```
+
+- `mode`: `composed`, `image`, `text` or `sketch`. `sketch` becomes `composed`
+  when an instruction is present, else `image`.
+- `referenceIds` may name built-in assets, `customAssets`, or browser-uploaded
+  `data:` assets. Assets without a photo (the generated plates) return `400`.
+- `topK` is clamped to 1-12.
+
+Response (`200`): a `RetrievalResponse` with `"source": "huggingface-space"`,
+`galleryCount: 37`, `latencyMs` (includes network and Space wake-up), and one
+match per returned card. Each synthetic asset has id `hf:<signature>` and the
+remote image URL. Scores are the model's cosine similarity.
+
+Errors: `400` for a missing instruction, missing reference or asset without a
+photo; `502` when the Space fails or times out (for example `ZeroGPU quota
+exceeded` or a sleeping Space that did not wake in time). The UI never falls
+back to the built-in engine when this endpoint fails.
+
 ### POST /api/evaluate
 
 Runs the five-query benchmark (`BENCHMARK_QUERIES`) on `CURATED_GALLERY`.
@@ -228,9 +265,18 @@ code directly in the browser, so it gives the same numbers.
 
 ## 2. Space API (`hf-space/app.py`)
 
-The Hugging Face Space runs one Gradio function, `retrieve`, exposed as `api_name="retrieve"`.
-It loads the fine-tuned `BAAI/BGE-VL-large` checkpoint and searches `gallery/index.faiss`
-with FAISS `IndexFlatIP` (37 images, 768-d).
+The Hugging Face Space runs the fine-tuned `BAAI/BGE-VL-large` checkpoint and
+searches `gallery/index.faiss` with FAISS `IndexFlatIP` (37 images, 768-d).
+
+- `retrieve` (`api_name="retrieve"`): the Gradio UI entry point (example query
+  or files picked in the browser).
+- `retrieve_api` (`api_name="retrieve_api"`): a JSON-string entry point for the
+  web app adapter. One input, a JSON string:
+  `{"refs": ["data:image/jpeg;base64,..."], "instruction": "...", "mode": "composed", "top_k": 8}`.
+  `refs` holds 0-2 data URLs. Output is the same HTML as `retrieve`.
+
+Each result card carries `data-id`, `data-score` and `data-url` attributes, which
+the web app adapter parses.
 
 ### Inputs (in order)
 
@@ -249,7 +295,19 @@ Rules: `text` needs an instruction; `composed` and `image` need 1-2 reference im
 `composed` also needs an instruction. Reference images of the chosen example are
 removed from its own results.
 
-### Calling it over HTTP (Gradio REST)
+### Calling `retrieve_api` over HTTP (what the web app does)
+
+```bash
+# 1. Start the call; the answer contains an event_id
+curl -s -X POST https://<space-host>/gradio_api/call/retrieve_api \
+  -H "Content-Type: application/json" \
+  -d '{"data": ["{\"refs\": [], \"instruction\": \"deep navy dress\", \"mode\": \"text\", \"top_k\": 3}"]}'
+
+# 2. Read the result (server-sent events; the `data:` line after `event: complete` holds the HTML)
+curl -s https://<space-host>/gradio_api/call/retrieve_api/<event_id>
+```
+
+### Calling the UI function over HTTP (Gradio REST)
 
 Endpoint: `POST https://<space-host>/gradio_api/call/retrieve`
 
