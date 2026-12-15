@@ -1,8 +1,14 @@
-"""Create the Hugging Face Space and upload the deployment files.
+"""Upload the deployment files into the Hugging Face Space.
 
-Fill hf-space/.env (HF_USERNAME and HF_TOKEN), then run from the repo root:
+Fill hf-space/.env (HF_USERNAME and HF_TOKEN), create the Space in the Hugging
+Face web UI with the Blank Gradio template and Space hardware = ZeroGPU (Free),
+then run from the repo root:
 
     python hf-space/upload_space.py
+
+Why the web UI first: creating a Gradio Space through the API on the CPU size
+needs a PRO plan (HTTP 402). ZeroGPU is free, but the API has no option to pick
+it, so the Space must be created in the UI.
 
 The 1.7 GB checkpoint is read from the Python project and uploaded separately
 as model/retriever.pt so this repository stays small and easy to inspect.
@@ -12,6 +18,7 @@ import os
 from pathlib import Path
 
 from huggingface_hub import HfApi
+from huggingface_hub.errors import HfHubHTTPError
 
 BASE = Path(__file__).resolve().parent
 # Same portable default as build_index.py; override with CR_PROJECT_DIR.
@@ -37,15 +44,13 @@ def main():
     parser.add_argument("--repo-id", default=None, help="Default: <HF_USERNAME>/<HF_SPACE_NAME> from .env")
     parser.add_argument("--checkpoint", default=str(DEFAULT_CHECKPOINT))
     parser.add_argument("--token", default=None)
+    parser.add_argument("--cpu", action="store_true", help="Do not set the SPACES_ZERO_GPU variable (PRO CPU Space only)")
     args = parser.parse_args()
 
     env = read_env(BASE / ".env")
     token = args.token or env.get("HF_TOKEN") or os.environ.get("HF_TOKEN")
-    repo_id = args.repo_id or (
-        f"{env.get('HF_USERNAME')}/{env.get('HF_SPACE_NAME', 'photo-asset-finder')}"
-        if env.get("HF_USERNAME")
-        else None
-    )
+    space_name = env.get("HF_SPACE_NAME", "photo-asset-finder")
+    repo_id = args.repo_id or (f"{env.get('HF_USERNAME')}/{space_name}" if env.get("HF_USERNAME") else None)
     if not repo_id:
         raise SystemExit("Set HF_USERNAME in hf-space/.env (or pass --repo-id).")
     if not token:
@@ -55,7 +60,20 @@ def main():
         raise SystemExit(f"Checkpoint not found: {checkpoint}")
 
     api = HfApi(token=token)
-    api.create_repo(repo_id, repo_type="space", space_sdk="gradio", exist_ok=True)
+    if not api.repo_exists(repo_id, repo_type="space"):
+        try:
+            api.create_repo(repo_id, repo_type="space", space_sdk="gradio", exist_ok=True)
+        except HfHubHTTPError as exc:
+            if getattr(exc.response, "status_code", None) == 402:
+                owner, name = repo_id.split("/", 1)
+                raise SystemExit(
+                    "Hugging Face requires PRO to create a Gradio Space on CPU, but ZeroGPU is free.\n"
+                    f"Create it in the web UI first: New Space -> Blank (Gradio) -> owner '{owner}', name '{name}' -> "
+                    "Space hardware: ZeroGPU (Free) -> Create Space.\n"
+                    "Then run this script again; it uploads the files into that Space."
+                )
+            raise
+
     api.upload_folder(
         folder_path=str(BASE),
         repo_id=repo_id,
@@ -78,6 +96,9 @@ def main():
         repo_id=repo_id,
         repo_type="space",
     )
+    if not args.cpu:
+        api.add_space_variable(repo_id, key="SPACES_ZERO_GPU", value="1")
+        print("Set Space variable SPACES_ZERO_GPU=1")
     print(f"Done: https://huggingface.co/spaces/{repo_id}")
 
 

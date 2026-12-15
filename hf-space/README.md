@@ -39,8 +39,11 @@ index.
   python hf-space/build_index.py
   ```
 
-- `upload_space.py` - creates the Space and uploads this folder plus the
-  checkpoint (needs `HF_TOKEN` with write access in `hf-space/.env`).
+- `upload_space.py` - uploads this folder plus the checkpoint into an existing
+  Space and sets the `SPACES_ZERO_GPU=1` variable (needs `HF_TOKEN` with write
+  access in `hf-space/.env`). Create the Space in the web UI first with the
+  Blank Gradio template and hardware `ZeroGPU (Free)`: creating a Gradio Space
+  on CPU through the API needs a PRO plan (HTTP 402), while ZeroGPU is free.
 - `src/models/` - copies of `BGERetriever` and `MultiImageFusion` from the
   project.
 
