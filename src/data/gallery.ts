@@ -26,7 +26,7 @@ export const CURATED_GALLERY: GalleryAsset[] = [
     palette: 'Neutral stone, warm sandstone, muted gray',
     tags: ['concrete', 'pavilion', 'architecture', 'brutalist', 'courtyard', 'pool', 'reflecting', 'afternoon', 'sunlight', 'neutral'],
     kind: 'photo',
-    imageUrl: '/src/assets/images/asset_brutalist_concrete_1795945773634.jpg',
+    imageUrl: '/images/asset_brutalist_concrete_1795945773634.jpg',
     poolerOutput: makePooler({ 0: 1.0, 6: 0.9, 12: 0.85, 18: 0.9, 24: 0.9 }),
   },
   {
@@ -40,7 +40,7 @@ export const CURATED_GALLERY: GalleryAsset[] = [
     palette: 'Slate blue, mist gray, volcanic charcoal',
     tags: ['coast', 'coastal', 'sea', 'ocean', 'rock', 'basalt', 'stack', 'water', 'mist', 'overcast', 'fog'],
     kind: 'photo',
-    imageUrl: '/src/assets/images/asset_coastal_fog_1795945774163.jpg',
+    imageUrl: '/images/asset_coastal_fog_1795945774163.jpg',
     poolerOutput: makePooler({ 1: 1.0, 7: 0.95, 13: 0.9, 19: 0.95, 25: 0.9, 29: 0.85 }),
   },
   {
@@ -54,7 +54,7 @@ export const CURATED_GALLERY: GalleryAsset[] = [
     palette: 'Warm beige, travertine, muted stoneware',
     tags: ['ceramic', 'vessel', 'pottery', 'vase', 'stoneware', 'plinth', 'travertine', 'studio', 'window', 'north', 'quiet'],
     kind: 'photo',
-    imageUrl: '/src/assets/images/asset_studio_ceramic_1795945774187.jpg',
+    imageUrl: '/images/asset_studio_ceramic_1795945774187.jpg',
     poolerOutput: makePooler({ 2: 1.0, 8: 0.9, 12: 0.85, 14: 0.85, 20: 0.9, 26: 0.9 }),
   },
   {
@@ -68,7 +68,7 @@ export const CURATED_GALLERY: GalleryAsset[] = [
     palette: 'Deep indigo, amber lantern, wet asphalt',
     tags: ['street', 'alley', 'urban', 'city', 'kyoto', 'lantern', 'asphalt', 'night', 'dusk', 'rain', 'wet', 'neon', 'reflection'],
     kind: 'photo',
-    imageUrl: '/src/assets/images/asset_rain_alley_1795945775425.jpg',
+    imageUrl: '/images/asset_rain_alley_1795945775425.jpg',
     poolerOutput: makePooler({ 3: 1.0, 9: 0.95, 15: 0.9, 21: 0.9, 27: 0.85, 30: 0.9 }),
   },
   {
@@ -82,7 +82,7 @@ export const CURATED_GALLERY: GalleryAsset[] = [
     palette: 'Emerald foliage, ironwork black, bright glass',
     tags: ['botanical', 'fern', 'plant', 'greenhouse', 'conservatory', 'glass', 'iron', 'foliage', 'tropical', 'beam', 'midday', 'skylight'],
     kind: 'photo',
-    imageUrl: '/src/assets/images/asset_botanical_glass_1795945775357.jpg',
+    imageUrl: '/images/asset_botanical_glass_1795945775357.jpg',
     poolerOutput: makePooler({ 4: 1.0, 10: 0.9, 16: 0.9, 22: 0.9, 27: 0.85 }),
   },
   {
@@ -96,7 +96,7 @@ export const CURATED_GALLERY: GalleryAsset[] = [
     palette: 'Ochre gold, burnt sienna, deep shadow',
     tags: ['desert', 'dune', 'dunes', 'sand', 'ridge', 'arid', 'landscape', 'golden', 'golden hour', 'sunset', 'ochre'],
     kind: 'photo',
-    imageUrl: '/src/assets/images/asset_desert_dunes_1795945774521.jpg',
+    imageUrl: '/images/asset_desert_dunes_1795945774521.jpg',
     poolerOutput: makePooler({ 5: 1.0, 11: 0.95, 17: 0.95, 23: 0.95, 25: 0.85 }),
   },
   {

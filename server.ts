@@ -475,7 +475,9 @@ async function startServer() {
   if (isProduction) {
     const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
+    app.get('*', (req, res) => {
+      // Missing static files (e.g. /images/x.jpg) must be 404, not the HTML page.
+      if (path.extname(req.path)) return res.status(404).end();
       res.sendFile(path.join(distDir, 'index.html'));
     });
   } else {
