@@ -31,8 +31,10 @@ Extra diverse images (optional):
     gallery.json gets the new entries (roles: []) and an "extra" block that
     records the source, seed, accepted ids and how many candidates were tried.
 
-On a GPU machine (or a Kaggle notebook with GPU) use --device cuda (or keep
---device auto, which picks CUDA when torch.cuda.is_available()).
+GPU: --device auto (default) uses CUDA when torch.cuda.is_available(), and uses
+all visible GPUs (for example Kaggle "GPU T4 x2"). --gpus N limits the count
+and --device cpu forces CPU. With 2 GPUs, one model copy sits on each GPU and
+the image list is split between them; the vectors are joined back in order.
 """
 import argparse
 import concurrent.futures
@@ -67,33 +69,65 @@ MAX_BYTES = 15 * 1024 * 1024
 MIN_PIXELS = 64
 
 
-def resolve_device(name: str) -> str:
-    if name == "auto":
-        return "cuda" if torch.cuda.is_available() else "cpu"
+def resolve_devices(name: str, gpu_count: int = 0) -> list[str]:
+    """Map --device/--gpus to torch devices. CUDA uses every visible GPU unless gpu_count limits it."""
+    if name == "cpu":
+        return ["cpu"]
     if name == "cuda" and not torch.cuda.is_available():
         raise SystemExit("--device cuda was requested, but CUDA is not available")
-    return name
+    if name == "auto" and not torch.cuda.is_available():
+        return ["cpu"]
+    available = torch.cuda.device_count()
+    if available == 0:
+        raise SystemExit("--device cuda was requested, but CUDA is not available")
+    use = available if gpu_count <= 0 else min(gpu_count, available)
+    return [f"cuda:{i}" for i in range(use)]
 
 
-def load_model(checkpoint: Path, device: str = "cpu") -> BGERetriever:
-    model = BGERetriever.from_pretrained(MODEL_NAME, MODEL_REVISION, device=device, fusion=FUSION)
-    state = torch.load(checkpoint, map_location=device, weights_only=False)
-    model.load_state_dict(state["model"])
-    model.eval()
-    return model
+def load_models(checkpoint: Path, devices: list[str]) -> list[BGERetriever]:
+    """Load one model copy per device (one copy on CPU, one per GPU)."""
+    models = []
+    for device in devices:
+        model = BGERetriever.from_pretrained(MODEL_NAME, MODEL_REVISION, device=device, fusion=FUSION)
+        state = torch.load(checkpoint, map_location=device, weights_only=False)
+        model.load_state_dict(state["model"])
+        model.eval()
+        models.append(model)
+    return models
 
 
-def encode_paths(model: BGERetriever, paths, batch_size: int) -> np.ndarray:
-    """Encode local image files into L2-normalised gallery vectors (float32)."""
-    if not paths:
-        return np.zeros((0, 768), dtype=np.float32)
+def _encode_chunk(model: BGERetriever, paths: list[str], batch_size: int) -> torch.Tensor:
     chunks = []
     with torch.inference_mode():
         for start in range(0, len(paths), batch_size):
             batch = paths[start : start + batch_size]
             embeddings, _ = model.gallery_features(model.pixels(batch))
             chunks.append(embeddings.float().cpu())
-    matrix = torch.cat(chunks).numpy().astype(np.float32)
+    return torch.cat(chunks) if chunks else torch.zeros((0, 768), dtype=torch.float32)
+
+
+def encode_paths(models: list[BGERetriever], paths, batch_size: int) -> np.ndarray:
+    """Encode local image files into L2-normalised gallery vectors (float32).
+
+    One model: plain loop. Several models (multi-GPU): split the paths into
+    contiguous shards, encode one shard per GPU in parallel, join in order.
+    """
+    if not paths:
+        return np.zeros((0, 768), dtype=np.float32)
+    if len(models) == 1:
+        matrix = _encode_chunk(models[0], paths, batch_size).numpy().astype(np.float32)
+    else:
+        per = -(-len(paths) // len(models))
+        shards = [paths[i * per : (i + 1) * per] for i in range(len(models))]
+        results: list = [None] * len(models)
+
+        def work(i: int):
+            with torch.cuda.device(models[i].device):
+                results[i] = _encode_chunk(models[i], shards[i], batch_size)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(models)) as executor:
+            list(executor.map(work, range(len(models))))
+        matrix = torch.cat(results).numpy().astype(np.float32)
     norms = np.linalg.norm(matrix, axis=1)
     if norms.min() < 0.9 or norms.max() > 1.1:
         raise ValueError(f"Gallery embeddings are far from unit length: {norms.min():.4f}..{norms.max():.4f}")
@@ -218,6 +252,7 @@ def main():
     parser.add_argument("--out", default=str(ROOT / "gallery"))
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
+    parser.add_argument("--gpus", type=int, default=0, help="Max CUDA GPUs to use (0 = all visible; e.g. 1 on Kaggle GPU T4 x2 to save memory)")
     parser.add_argument("--extra-count", type=int, default=0, help="Number of extra PinPoint images to add (e.g. 700); 0 = sample gallery only")
     parser.add_argument("--extra-seed", type=int, default=42, help="Seed for the random sample (default 42)")
     parser.add_argument("--gallery-signatures", default=None, help="Default: <project>/pinpoint-dataset/index_signatures.txt")
@@ -285,12 +320,12 @@ def main():
             "ids": extra_ids,
         }
 
-    device = resolve_device(args.device)
-    print(f"device: {device}; encoding {len(base_paths)} sample + {len(extra_paths)} extra images", flush=True)
-    model = load_model(checkpoint, device)
-    matrix = encode_paths(model, base_paths, args.batch_size)
+    devices = resolve_devices(args.device, args.gpus)
+    print(f"device(s): {', '.join(devices)}; encoding {len(base_paths)} sample + {len(extra_paths)} extra images", flush=True)
+    models = load_models(checkpoint, devices)
+    matrix = encode_paths(models, base_paths, args.batch_size)
     if extra_paths:
-        matrix = np.vstack([matrix, encode_paths(model, extra_paths, args.batch_size)]).astype(np.float32)
+        matrix = np.vstack([matrix, encode_paths(models, extra_paths, args.batch_size)]).astype(np.float32)
     ids = base_ids + extra_ids
     if matrix.shape[0] != len(ids) or matrix.shape[1] != 768:
         raise ValueError(f"Matrix shape {matrix.shape} does not match {len(ids)} ids of dim 768")

@@ -74,7 +74,10 @@ What the script does:
   with source, seed, accepted ids, candidates tried).
 
 On CPU this takes about 1 hour (40 images took 3 minutes). On a Kaggle notebook
-with GPU it takes about a minute. In a Kaggle notebook (Internet on, GPU on):
+with GPU it takes about a minute. With `--device auto` (default) the script
+uses every visible GPU: on Kaggle "GPU T4 x2" it puts one model copy on each
+T4 and splits the images between them. Use `--gpus 1` to use only one GPU.
+In a Kaggle notebook (Internet on, GPU on):
 
 ```bash
 !git clone https://github.com/AmnO-O/Photo-Asset-Finder.git
