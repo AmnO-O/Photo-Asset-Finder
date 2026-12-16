@@ -46,3 +46,6 @@ hf-space/**/__pycache__/
 
 # Space gallery index is generated but small and needed to run
 !hf-space/gallery/index.faiss
+
+# local Kaggle run outputs (checkpoint ~1.7 GB, downloaded images)
+kaggle_outputs/
