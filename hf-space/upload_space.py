@@ -45,6 +45,7 @@ def main():
     parser.add_argument("--checkpoint", default=str(DEFAULT_CHECKPOINT))
     parser.add_argument("--token", default=None)
     parser.add_argument("--zerogpu", action="store_true", help="Run the model under spaces.GPU (ZeroGPU quota applies); default is CPU")
+    parser.add_argument("--skip-checkpoint", action="store_true", help="Do not re-upload retriever.pt to the model repo (only push the Space files, e.g. after rebuilding the gallery)")
     args = parser.parse_args()
 
     env = read_env(BASE / ".env")
@@ -78,13 +79,16 @@ def main():
     owner = repo_id.split("/", 1)[0]
     model_repo = env.get("HF_MODEL_REPO") or f"{owner}/{space_name}-model"
     api.create_repo(model_repo, repo_type="model", exist_ok=True)
-    print(f"Uploading {checkpoint} ({checkpoint.stat().st_size / 1e9:.2f} GB) to {model_repo} ...")
-    api.upload_file(
-        path_or_fileobj=str(checkpoint),
-        path_in_repo="retriever.pt",
-        repo_id=model_repo,
-        repo_type="model",
-    )
+    if args.skip_checkpoint:
+        print(f"Skipping checkpoint upload; using existing {model_repo}/retriever.pt")
+    else:
+        print(f"Uploading {checkpoint} ({checkpoint.stat().st_size / 1e9:.2f} GB) to {model_repo} ...")
+        api.upload_file(
+            path_or_fileobj=str(checkpoint),
+            path_in_repo="retriever.pt",
+            repo_id=model_repo,
+            repo_type="model",
+        )
 
     api.upload_folder(
         folder_path=str(BASE),

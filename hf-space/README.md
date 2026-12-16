@@ -53,6 +53,48 @@ index.
 - `src/models/` - copies of `BGERetriever` and `MultiImageFusion` from the
   project.
 
+## Diverse gallery (700 extra PinPoint images)
+
+The sample gallery has only 37 images. To add 700 random PinPoint images:
+
+```bash
+python hf-space/build_index.py --extra-count 700 --extra-seed 42 --device auto
+```
+
+What the script does:
+
+- Reads `pinpoint-dataset/index_signatures.txt` (109,600 signatures, 37 already in
+  the sample), drops duplicates, shuffles with `random.Random(42)` and takes the
+  first valid images. Same seed = same 700 images.
+- Validates each URL (`https://i.pinimg.com/736x/aa/bb/cc/<sig>.jpg`): HTTP 200,
+  image type, 4 KB..15 MB, opens with PIL, at least 64x64 pixels. Good images are
+  cached in the system temp folder (`--extra-cache`).
+- Encodes sample + extra images with the fine-tuned model and writes
+  `gallery/index.faiss` and `gallery/gallery.json` (`count` and an `extra` block
+  with source, seed, accepted ids, candidates tried).
+
+On CPU this takes about 1 hour (40 images took 3 minutes). On a Kaggle notebook
+with GPU it takes about a minute. In a Kaggle notebook (Internet on, GPU on):
+
+```bash
+!git clone https://github.com/AmnO-O/Photo-Asset-Finder.git
+!pip install -q -r Photo-Asset-Finder/hf-space/requirements.txt
+!python Photo-Asset-Finder/hf-space/build_index.py --device cuda \
+    --checkpoint /kaggle/input/<dataset>/retriever.pt \
+    --samples /kaggle/input/<dataset>/sample_dataset/samples.json \
+    --images /kaggle/input/<dataset>/sample_dataset/images \
+    --gallery-signatures /kaggle/input/<dataset>/pinpoint-dataset/index_signatures.txt \
+    --extra-count 700 --extra-seed 42 \
+    --extra-cache /kaggle/working/extra-images \
+    --out /kaggle/working/gallery
+```
+
+Attach a Kaggle dataset with `retriever.pt`, `sample_dataset/` and
+`pinpoint-dataset/index_signatures.txt`. Then copy the two output files into
+`hf-space/gallery/` and upload the Space (`python hf-space/upload_space.py --skip-checkpoint`).
+The images are not stored: only vectors (737 x 768 floats, about 2.3 MB) and the
+PinPoint CDN URLs.
+
 ## Hardware
 
 The Space runs on CPU by default (`USE_ZEROGPU=0`): one query takes about

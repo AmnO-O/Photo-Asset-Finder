@@ -165,7 +165,8 @@ def run_query(ref_paths, instruction, mode, top_k, example=None):
         )
     used = f"example {example['id']}" if example is not None else "uploaded image(s)"
     header = (
-        f'<p class="paf-summary">mode <b>{mode}</b> - {used} - {len(ranked)} results - {elapsed:.2f} s</p>'
+        f'<p class="paf-summary" data-gallery="{index.ntotal}">'
+        f"mode <b>{mode}</b> - {used} - {len(ranked)} results of {index.ntotal} indexed - {elapsed:.2f} s</p>"
     )
     return header + '<div class="paf-grid">' + "".join(cards) + "</div>"
 

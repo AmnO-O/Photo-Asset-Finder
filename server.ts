@@ -624,7 +624,7 @@ async function startServer() {
           title: `BGE-VL match ${index + 1} (${shortId})`,
           collection: 'Hugging Face Space gallery',
           year: '2026',
-          medium: 'PinPoint sample',
+          medium: 'PinPoint gallery',
           dimensions: 'Remote URL',
           lighting: 'BGE-VL retrieval result',
           palette: 'PinPoint sample',
@@ -644,13 +644,16 @@ async function startServer() {
           matchedTerms: [],
         };
       });
+      // app.py puts the FAISS size on the summary line: data-gallery="<count>"
+      const galleryMatch = /data-gallery="(\d+)"/.exec(html);
+      const galleryCount = galleryMatch ? Number(galleryMatch[1]) : cards.length;
       return res.json({
         source: 'huggingface-space',
         spaceUrl,
         matches,
         latencyMs,
         fusionWeights: [],
-        galleryCount: 37,
+        galleryCount: galleryCount > 0 ? galleryCount : cards.length,
         mode: rawMode,
         fusion: 'mean',
       });

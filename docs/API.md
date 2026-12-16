@@ -210,8 +210,9 @@ Request body:
 - `topK` is clamped to 1-12.
 
 Response (`200`): a `RetrievalResponse` with `"source": "huggingface-space"`,
-`galleryCount: 37`, `latencyMs` (includes network and Space wake-up), and one
-match per returned card. Each synthetic asset has id `hf:<signature>` and the
+`galleryCount` (read from the Space summary: 37 for the sample gallery, 737
+after the 700-image build), `latencyMs` (includes network and Space wake-up),
+and one match per returned card. Each synthetic asset has id `hf:<signature>` and the
 remote image URL. Scores are the model's cosine similarity.
 
 Errors: `400` for a missing instruction, missing reference or asset without a
