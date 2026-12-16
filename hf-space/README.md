@@ -46,7 +46,7 @@ index.
 
 - `upload_space.py` - uploads the checkpoint to the model repo (created on the
   first run), uploads this folder into the existing Space, and sets the
-  `SPACES_ZERO_GPU=1` and `MODEL_REPO` variables (needs `HF_TOKEN` with write
+  `USE_ZEROGPU=0` and `MODEL_REPO` variables (needs `HF_TOKEN` with write
   access in `hf-space/.env`). Create the Space in the web UI first with the
   Blank Gradio template and hardware `ZeroGPU (Free)`: creating a Gradio Space
   on CPU through the API needs a PRO plan (HTTP 402), while ZeroGPU is free.
@@ -55,10 +55,17 @@ index.
 
 ## Hardware
 
-The default settings run on CPU (free `cpu-basic`, 2 vCPU, 16 GB RAM). A query
-takes a few seconds. For a faster demo switch the Space hardware to ZeroGPU in
-the Space settings, set the variable `SPACES_ZERO_GPU=1`, and restart. The
-`retrieve` function then runs under `spaces.GPU`.
+The Space runs on CPU by default (`USE_ZEROGPU=0`): one query takes about
+5-15 s and there is no GPU quota. The model is loaded once at startup, so this
+CPU work is not part of any request.
+
+ZeroGPU hardware refuses to start without a `@spaces.GPU` function, so `app.py`
+registers a small unused placeholder there and keeps the real functions on CPU.
+Set the Space variable `USE_ZEROGPU=1` to run `retrieve` and `retrieve_api` on
+the GPU instead. Each ZeroGPU call reserves `GPU_DURATION` seconds (default 15)
+of the visitor's small daily quota before it runs, and guests get only about
+2 minutes per day, so quota errors are common. Do not use `SPACES_ZERO_GPU` for
+this switch: Hugging Face sets it to `1` by itself on ZeroGPU hardware.
 
 ## Licence
 

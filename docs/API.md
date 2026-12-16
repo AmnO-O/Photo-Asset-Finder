@@ -184,7 +184,8 @@ Errors: `400` for an invalid request or a non-http(s) backend URL.
 ### POST /api/hf-retrieve
 
 Runs one query on the fine-tuned BGE-VL model through the Hugging Face Space
-(ZeroGPU). The server converts the reference photos to base64 data URLs, sends
+(CPU by default; set `USE_ZEROGPU=1` on the Space to use the GPU). The server
+converts the reference photos to base64 data URLs, sends
 one JSON request to the Space's `retrieve_api`, and maps the returned cards into
 `RankedMatch` objects. Space URL: `HF_SPACE_URL` environment variable, default
 `https://amno-o-photo-asset-finder.hf.space`. Timeout: `HF_TIMEOUT_MS`, default
@@ -214,9 +215,10 @@ match per returned card. Each synthetic asset has id `hf:<signature>` and the
 remote image URL. Scores are the model's cosine similarity.
 
 Errors: `400` for a missing instruction, missing reference or asset without a
-photo; `502` when the Space fails or times out (for example `ZeroGPU quota
-exceeded` or a sleeping Space that did not wake in time). The UI never falls
-back to the built-in engine when this endpoint fails.
+photo; `502` when the Space fails or times out (for example a Space that did
+not wake in time, or `ZeroGPU quota exceeded` when the Space runs with
+`USE_ZEROGPU=1`). The UI never falls back to the built-in engine when this
+endpoint fails.
 
 ### POST /api/evaluate
 

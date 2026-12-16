@@ -44,7 +44,7 @@ def main():
     parser.add_argument("--repo-id", default=None, help="Default: <HF_USERNAME>/<HF_SPACE_NAME> from .env")
     parser.add_argument("--checkpoint", default=str(DEFAULT_CHECKPOINT))
     parser.add_argument("--token", default=None)
-    parser.add_argument("--cpu", action="store_true", help="Do not set the SPACES_ZERO_GPU variable (PRO CPU Space only)")
+    parser.add_argument("--zerogpu", action="store_true", help="Run the model under spaces.GPU (ZeroGPU quota applies); default is CPU")
     args = parser.parse_args()
 
     env = read_env(BASE / ".env")
@@ -101,10 +101,9 @@ def main():
             "build_index.py",
         ],
     )
-    if not args.cpu:
-        api.add_space_variable(repo_id, key="SPACES_ZERO_GPU", value="1")
-        api.add_space_variable(repo_id, key="MODEL_REPO", value=model_repo)
-        print("Set Space variables SPACES_ZERO_GPU=1 and MODEL_REPO=" + model_repo)
+    api.add_space_variable(repo_id, key="USE_ZEROGPU", value="1" if args.zerogpu else "0")
+    api.add_space_variable(repo_id, key="MODEL_REPO", value=model_repo)
+    print(f"Set Space variables USE_ZEROGPU={'1' if args.zerogpu else '0'} and MODEL_REPO=" + model_repo)
     print(f"Done: https://huggingface.co/spaces/{repo_id}")
 
 

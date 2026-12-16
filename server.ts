@@ -626,7 +626,7 @@ async function startServer() {
           year: '2026',
           medium: 'PinPoint sample',
           dimensions: 'Remote URL',
-          lighting: 'ZeroGPU result',
+          lighting: 'BGE-VL retrieval result',
           palette: 'PinPoint sample',
           tags: ['huggingface', 'bge-vl', 'pinpoint'],
           kind: 'photo',

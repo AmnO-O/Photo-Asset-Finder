@@ -205,11 +205,24 @@ def retrieve_api(payload_json):
         return error_html(f"Invalid request: {exc}")
 
 
+# CPU is the default: one query takes about 5-15 s and there is no GPU quota.
+# ZeroGPU hardware needs at least one @spaces.GPU function at startup, otherwise
+# the runtime stops with "No @spaces.GPU function detected". On that hardware we
+# register a placeholder that is never called, and requests stay on CPU. Set the
+# Space variable USE_ZEROGPU=1 to run the real functions on the GPU instead
+# (each call reserves GPU_DURATION seconds of the visitor's small daily quota).
+USE_ZEROGPU = os.environ.get("USE_ZEROGPU", "0") == "1"
+GPU_DURATION = int(os.environ.get("GPU_DURATION", "15"))
 if os.environ.get("SPACES_ZERO_GPU", "0") == "1":
     import spaces
 
-    retrieve = spaces.GPU(duration=60)(retrieve)
-    retrieve_api = spaces.GPU(duration=60)(retrieve_api)
+    @spaces.GPU(duration=GPU_DURATION)
+    def _zerogpu_placeholder():
+        return None
+
+    if USE_ZEROGPU:
+        retrieve = spaces.GPU(duration=GPU_DURATION)(retrieve)
+        retrieve_api = spaces.GPU(duration=GPU_DURATION)(retrieve_api)
 
 
 def on_example(label):
@@ -270,4 +283,11 @@ with gr.Blocks(title="Photo Asset Finder - Composed Image Retrieval") as demo:
     api_button.click(retrieve_api, inputs=[api_payload], outputs=[api_output], api_name="retrieve_api")
 
 if __name__ == "__main__":
+    mode = "ZeroGPU (reserve " + str(GPU_DURATION) + "s)" if USE_ZEROGPU else "CPU (no GPU quota)"
+    print(f"Runtime: {mode}", flush=True)
+    # Load the model once at startup (CPU work, outside the GPU reservation).
+    try:
+        load()
+    except Exception as exc:  # fall back to lazy loading inside run_query
+        print(f"Startup preload skipped: {exc}", flush=True)
     demo.launch(css=CSS)
