@@ -448,6 +448,35 @@ async function startServer() {
     res.json({ assets: CURATED_GALLERY });
   });
 
+  // The gallery index built on Kaggle (1,000 PinPoint images) stores one URL per
+  // image; no image files are copied into the repo. The client loads this only
+  // when the user opens the Space gallery view.
+  let cachedHfGallery: { count: number; images: Array<{ id: string; url: string }> } | null = null;
+  app.get('/api/hf-gallery', (_req, res) => {
+    try {
+      if (!cachedHfGallery) {
+        const file = path.resolve(__dirname, 'hf-space', 'gallery', 'gallery.json');
+        if (!fs.existsSync(file)) {
+          return res.status(404).json({ error: 'Space gallery.json was not found on the server.' });
+        }
+        const raw = JSON.parse(fs.readFileSync(file, 'utf-8')) as {
+          count?: number;
+          images?: Array<{ id: string; url: string }>;
+        };
+        const images = (raw.images ?? []).filter((img) => typeof img.id === 'string' && typeof img.url === 'string');
+        cachedHfGallery = { count: Number(raw.count) || images.length, images };
+      }
+      return res.json({
+        source: 'huggingface-space',
+        count: cachedHfGallery.count,
+        images: cachedHfGallery.images,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to load Space gallery';
+      return res.status(500).json({ error: message });
+    }
+  });
+
   app.get('/api/pinpoint-assets', (req, res) => {
     try {
       const loadAll = req.query.all === 'true' || req.query.all === '1';

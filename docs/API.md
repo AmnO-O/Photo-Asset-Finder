@@ -83,6 +83,20 @@ Reports the engine state. The UI uses `pinpointData` to show or hide the EDA tab
 
 Returns the 18 built-in curated assets.
 
+### GET /api/hf-gallery
+
+Returns the list of the 1,000-image BGE-VL Space gallery: ids (PinPoint image
+signatures) and public Pinterest image URLs. Read from
+`hf-space/gallery/gallery.json`, cached in memory. No image files are served
+from the repo. The Gallery tab calls this only after the user opens the
+"BGE-VL Space gallery" view.
+
+```json
+{ "source": "huggingface-space", "count": 1000, "images": [{ "id": "<signature>", "url": "https://i.pinimg.com/736x/aa/bb/cc/<signature>.jpg" }] }
+```
+
+Errors: `404` when `gallery.json` is missing on the server.
+
 ### GET /api/pinpoint-assets
 
 Query parameters: `offset` (default 0), `limit` (1-500, default 24), `all=true|1` (ignore `limit`).
@@ -210,8 +224,8 @@ Request body:
 - `topK` is clamped to 1-12.
 
 Response (`200`): a `RetrievalResponse` with `"source": "huggingface-space"`,
-`galleryCount` (read from the Space summary: 37 for the sample gallery, 737
-after the 700-image build), `latencyMs` (includes network and Space wake-up),
+`galleryCount` (read from the Space summary: 1,000 for the current built gallery),
+`latencyMs` (includes network and Space wake-up),
 and one match per returned card. Each synthetic asset has id `hf:<signature>` and the
 remote image URL. Scores are the model's cosine similarity.
 
@@ -269,7 +283,7 @@ code directly in the browser, so it gives the same numbers.
 ## 2. Space API (`hf-space/app.py`)
 
 The Hugging Face Space runs the fine-tuned `BAAI/BGE-VL-large` checkpoint and
-searches `gallery/index.faiss` with FAISS `IndexFlatIP` (37 images, 768-d).
+searches `gallery/index.faiss` with FAISS `IndexFlatIP` (1,000 images, 768-d).
 
 - `retrieve` (`api_name="retrieve"`): the Gradio UI entry point (example query
   or files picked in the browser).

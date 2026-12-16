@@ -46,7 +46,7 @@ export function App() {
   const [subsetEnabled, setSubsetEnabled] = useState(false);
   const [subsetIds, setSubsetIds] = useState<string[]>(['plate-01', 'plate-02', 'plate-04', 'plate-06']);
   const [externalBackendUrl, setExternalBackendUrl] = useState('');
-  const [modelBackend, setModelBackend] = useState<EngineBackend>('builtin');
+  const [modelBackend, setModelBackend] = useState<EngineBackend>('huggingface');
   const [pinpointAvailable, setPinpointAvailable] = useState(false);
 
   const [results, setResults] = useState<RetrievalResponse | null>(null);

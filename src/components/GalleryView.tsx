@@ -14,6 +14,27 @@ interface GalleryViewProps {
   onAssignReference: (slot: 0 | 1, assetId: string) => void;
 }
 
+type GallerySource = 'local' | 'hf';
+
+function makeHfAsset(image: { id: string; url: string }): GalleryAsset {
+  const sig = image.id;
+  return {
+    id: sig,
+    title: `PinPoint ${sig.slice(0, 8)}`,
+    collection: 'Hugging Face Space gallery',
+    year: '2026',
+    medium: 'PinPoint gallery',
+    dimensions: 'Remote URL',
+    lighting: 'BGE-VL gallery',
+    palette: 'Pinterest CDN',
+    tags: ['huggingface', 'bge-vl', 'pinpoint'],
+    kind: 'photo',
+    imageUrl: image.url,
+    poolerOutput: new Array<number>(64).fill(0),
+    isCustom: true,
+  };
+}
+
 export function GalleryView({
   gallery,
   referenceIds,
@@ -34,6 +55,44 @@ export function GalleryView({
   const [hasMorePinpoint, setHasMorePinpoint] = useState(true);
   const [loadingPinpoint, setLoadingPinpoint] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(48);
+
+  // Space gallery: fetched only after the user opens this view.
+  const [source, setSource] = useState<GallerySource>('local');
+  const [hfAssets, setHfAssets] = useState<GalleryAsset[] | null>(null);
+  const [hfTotal, setHfTotal] = useState<number>(0);
+  const [hfLoading, setHfLoading] = useState(false);
+  const [hfError, setHfError] = useState<string | null>(null);
+  const [hfVisibleLimit, setHfVisibleLimit] = useState(48);
+
+  async function handleSelectSource(next: GallerySource) {
+    setSource(next);
+    if (next !== 'hf' || hfAssets !== null || hfLoading) return;
+    setHfLoading(true);
+    setHfError(null);
+    try {
+      const res = await fetch('/api/hf-gallery');
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(data?.error || `Failed to load Space gallery (HTTP ${res.status})`);
+      }
+      const data = (await res.json()) as { count: number; images: Array<{ id: string; url: string }> };
+      setHfAssets(data.images.map(makeHfAsset));
+      setHfTotal(data.count || data.images.length);
+    } catch (err) {
+      setHfError(err instanceof Error ? err.message : 'Unable to load Space gallery');
+    } finally {
+      setHfLoading(false);
+    }
+  }
+
+  function ensureAssetInPool(asset: GalleryAsset) {
+    if (!gallery.some((a) => a.id === asset.id)) onAddAssets([asset]);
+  }
+
+  function handleUseHfAsset(slot: 0 | 1, asset: GalleryAsset) {
+    ensureAssetInPool(asset);
+    onAssignReference(slot, asset.id);
+  }
 
   async function handleLoadPinpoint(loadAll: boolean) {
     if (loadingPinpoint || !hasMorePinpoint) return;
@@ -119,6 +178,11 @@ export function GalleryView({
     [filteredAssets, visibleLimit]
   );
 
+  const displayedHfAssets = useMemo(
+    () => (hfAssets ?? []).slice(0, hfVisibleLimit),
+    [hfAssets, hfVisibleLimit]
+  );
+
   async function handleFiles(files: FileList | null) {
     if (!files || files.length === 0) return;
     setUploading(true);
@@ -151,7 +215,8 @@ export function GalleryView({
             Indexed Asset Pool
           </h1>
           <p className="mt-1.5 max-w-2xl text-sm text-[#686875] dark:text-[#9CA3AF]">
-            Browse all {gallery.length} indexed plates, parse PinPoint URL manifests directly without downloading, or upload custom photographs.
+            Browse the 18 indexed local plates, or open the 1,000-image BGE-VL Space gallery. Images load from their
+            public URLs; no image files are stored in the web app.
           </p>
         </div>
 
@@ -212,152 +277,283 @@ export function GalleryView({
         </div>
       )}
 
-      {/* Collection Filters & Search */}
-      <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by collection">
-          {collections.map((col) => {
-            const active = selectedCollection === col;
-            return (
-              <button
-                key={col}
-                type="button"
-                onClick={() => setSelectedCollection(col)}
-                className={`chip whitespace-nowrap ${active ? 'chip-active' : ''}`}
-              >
-                {col}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="w-full lg:w-72">
-          <label htmlFor="gallery-search" className="sr-only">
-            Filter gallery by title or lighting
-          </label>
-          <input
-            id="gallery-search"
-            type="search"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Filter by title, lighting, tag..."
-            className="field"
-          />
-        </div>
+      {/* Gallery source switcher: Space gallery loads on first click only */}
+      <div
+        role="tablist"
+        aria-label="Gallery source"
+        className="grid max-w-xl grid-cols-2 gap-1 rounded-xl border border-[#E6E6EC] bg-[#F1F1F5] p-1 dark:border-[#26262F] dark:bg-[#0A0A0C]"
+      >
+        {(
+          [
+            { id: 'local', label: `Local pool (${gallery.length})` },
+            {
+              id: 'hf',
+              label: hfAssets !== null ? `BGE-VL Space gallery (${hfTotal})` : 'BGE-VL Space gallery',
+            },
+          ] as Array<{ id: GallerySource; label: string }>
+        ).map((item) => {
+          const active = source === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => void handleSelectSource(item.id)}
+              className={`whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-[#F2B705] ${
+                active
+                  ? 'bg-[#F2B705] font-semibold text-[#0A0A0C] shadow-sm'
+                  : 'text-[#52525E] hover:text-[#111114] dark:text-[#9CA3AF] dark:hover:text-[#F4F4F6]'
+              }`}
+            >
+              {item.label}
+            </button>
+          );
+        })}
       </div>
 
-      {/* Contact Sheet Grid */}
-      {filteredAssets.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-[#DCDCE4] bg-white/60 px-6 py-14 text-center dark:border-[#2A2A33] dark:bg-[#0F0F13]/60">
-          <p className="text-sm font-medium text-[#111114] dark:text-[#F4F4F6]">No assets match your filter</p>
-          <p className="mt-1 text-xs text-[#686875] dark:text-[#9CA3AF]">Clear the search input or select All collections.</p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-x-6 gap-y-8 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {displayedAssets.map((asset, index) => {
-            const isRef = referenceIds.includes(asset.id);
-            return (
-              <article
-                key={asset.id}
-                className="group hover-lift animate-fade-up space-y-3"
-                style={{ animationDelay: `${Math.min(index, 12) * 35}ms` }}
+      {source === 'local' && (
+        <>
+          {/* Collection Filters & Search */}
+          <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by collection">
+              {collections.map((col) => {
+                const active = selectedCollection === col;
+                return (
+                  <button
+                    key={col}
+                    type="button"
+                    onClick={() => setSelectedCollection(col)}
+                    className={`chip whitespace-nowrap ${active ? 'chip-active' : ''}`}
+                  >
+                    {col}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="w-full lg:w-72">
+              <label htmlFor="gallery-search" className="sr-only">
+                Filter gallery by title or lighting
+              </label>
+              <input
+                id="gallery-search"
+                type="search"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Filter by title, lighting, tag..."
+                className="field"
+              />
+            </div>
+          </div>
+
+          {/* Contact Sheet Grid */}
+          {filteredAssets.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[#DCDCE4] bg-white/60 px-6 py-14 text-center dark:border-[#2A2A33] dark:bg-[#0F0F13]/60">
+              <p className="text-sm font-medium text-[#111114] dark:text-[#F4F4F6]">No assets match your filter</p>
+              <p className="mt-1 text-xs text-[#686875] dark:text-[#9CA3AF]">Clear the search input or select All collections.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-x-6 gap-y-8 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {displayedAssets.map((asset, index) => {
+                const isRef = referenceIds.includes(asset.id);
+                return (
+                  <article
+                    key={asset.id}
+                    className="group hover-lift animate-fade-up space-y-3"
+                    style={{ animationDelay: `${Math.min(index, 12) * 35}ms` }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onInspectAsset(asset)}
+                      className="relative block w-full overflow-hidden rounded-xl border border-[#E3E3EA] bg-white shadow-[0_1px_2px_rgba(16,16,24,0.04),0_18px_40px_-34px_rgba(16,16,24,0.6)] transition-all duration-300 group-hover:-translate-y-0.5 group-hover:border-[#D99B00]/70 dark:border-[#24242C] dark:bg-[#131317] dark:group-hover:border-[#F2B705]/60"
+                    >
+                      <AssetVisual asset={asset} className="aspect-[4/3] w-full" />
+                      {isRef && (
+                        <span className="absolute top-2 left-2 rounded-full bg-[#F2B705] px-2 py-0.5 text-[10px] font-semibold text-[#0A0A0C]">
+                          REF
+                        </span>
+                      )}
+                    </button>
+
+                    <div className="space-y-1">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <h2 className="truncate text-sm font-medium text-[#111114] dark:text-[#F4F4F6]">{asset.title}</h2>
+                        {isRef && (
+                          <span className="shrink-0 font-mono text-[11px] text-[#9A6700] dark:text-[#F2B705]">Active</span>
+                        )}
+                      </div>
+                      <p className="truncate text-xs text-[#686875] dark:text-[#9CA3AF]">
+                        {asset.collection} <span aria-hidden="true">·</span> {asset.dimensions}
+                      </p>
+                      <div className="flex items-center justify-between pt-1 text-xs">
+                        <div className="flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => onAssignReference(0, asset.id)}
+                            className="text-[#52525E] transition-colors hover:text-[#9A6700] dark:text-[#9CA3AF] dark:hover:text-[#F2B705]"
+                          >
+                            Use in Slot 1
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onAssignReference(1, asset.id)}
+                            className="text-[#52525E] transition-colors hover:text-[#9A6700] dark:text-[#9CA3AF] dark:hover:text-[#F2B705]"
+                          >
+                            Slot 2
+                          </button>
+                        </div>
+                        {asset.isCustom && (
+                          <button
+                            type="button"
+                            onClick={() => onRemoveCustomAsset(asset.id)}
+                            aria-label={`Remove ${asset.title}`}
+                            className="text-[#7A7A88] transition-colors hover:text-[#DC2626] dark:text-[#71717A] dark:hover:text-[#EF4444]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Pagination & Server URL Loaders */}
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-4">
+            {filteredAssets.length > visibleLimit && (
+              <button
+                type="button"
+                onClick={() => setVisibleLimit((prev) => prev + 48)}
+                className="rounded-lg border border-[#E0E0E7] bg-white px-4 py-2 text-xs font-medium text-[#111114] transition-colors hover:border-[#D99B00] dark:border-[#24242C] dark:bg-[#131317] dark:text-[#F4F4F6] dark:hover:border-[#F2B705]"
               >
+                Show More ({filteredAssets.length - visibleLimit} remaining)
+              </button>
+            )}
+
+            {hasMorePinpoint && (
+              <>
                 <button
                   type="button"
-                  onClick={() => onInspectAsset(asset)}
-                  className="relative block w-full overflow-hidden rounded-xl border border-[#E3E3EA] bg-white shadow-[0_1px_2px_rgba(16,16,24,0.04),0_18px_40px_-34px_rgba(16,16,24,0.6)] transition-all duration-300 group-hover:-translate-y-0.5 group-hover:border-[#D99B00]/70 dark:border-[#24242C] dark:bg-[#131317] dark:group-hover:border-[#F2B705]/60"
+                  disabled={loadingPinpoint}
+                  onClick={() => void handleLoadPinpoint(false)}
+                  className="flex items-center gap-2 rounded-lg border border-[#E0E0E7] bg-white px-5 py-2.5 text-xs font-semibold text-[#111114] transition-colors hover:border-[#F2B705] hover:bg-[#FFFBEB] disabled:opacity-50 dark:border-[#24242C] dark:bg-[#131317] dark:text-[#F4F4F6] dark:hover:border-[#F2B705] dark:hover:bg-[#1C1C22]"
                 >
-                  <AssetVisual asset={asset} className="aspect-[4/3] w-full" />
-                  {isRef && (
-                    <span className="absolute top-2 left-2 rounded-full bg-[#F2B705] px-2 py-0.5 text-[10px] font-semibold text-[#0A0A0C]">
-                      REF
-                    </span>
-                  )}
+                  <Plus className="h-4 w-4 text-[#9A6700] dark:text-[#F2B705]" aria-hidden="true" />
+                  <span>
+                    {loadingPinpoint
+                      ? 'Loading PinPoint URLs...'
+                      : `Load PinPoint (+24)${pinpointTotal !== null ? ` · ${pinpointOffset}/${pinpointTotal}` : ''}`}
+                  </span>
                 </button>
 
-                <div className="space-y-1">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <h2 className="truncate text-sm font-medium text-[#111114] dark:text-[#F4F4F6]">{asset.title}</h2>
-                    {isRef && (
-                      <span className="shrink-0 font-mono text-[11px] text-[#9A6700] dark:text-[#F2B705]">Active</span>
-                    )}
-                  </div>
-                  <p className="truncate text-xs text-[#686875] dark:text-[#9CA3AF]">
-                    {asset.collection} <span aria-hidden="true">·</span> {asset.dimensions}
-                  </p>
-                  <div className="flex items-center justify-between pt-1 text-xs">
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => onAssignReference(0, asset.id)}
-                        className="text-[#52525E] transition-colors hover:text-[#9A6700] dark:text-[#9CA3AF] dark:hover:text-[#F2B705]"
-                      >
-                        Use in Slot 1
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onAssignReference(1, asset.id)}
-                        className="text-[#52525E] transition-colors hover:text-[#9A6700] dark:text-[#9CA3AF] dark:hover:text-[#F2B705]"
-                      >
-                        Slot 2
-                      </button>
-                    </div>
-                    {asset.isCustom && (
-                      <button
-                        type="button"
-                        onClick={() => onRemoveCustomAsset(asset.id)}
-                        aria-label={`Remove ${asset.title}`}
-                        className="text-[#7A7A88] transition-colors hover:text-[#DC2626] dark:text-[#71717A] dark:hover:text-[#EF4444]"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </article>
-            );
-          })}
-        </div>
+                <button
+                  type="button"
+                  disabled={loadingPinpoint}
+                  onClick={() => void handleLoadPinpoint(true)}
+                  className="rounded-lg border border-[#DCDCE4] bg-[#F6F6F8] px-4 py-2.5 text-xs font-medium text-[#4B4B57] transition-colors hover:border-[#D99B00] hover:text-[#111114] disabled:opacity-50 dark:border-[#2A2A33] dark:bg-[#0A0A0C] dark:text-[#D4D4D8] dark:hover:border-[#F2B705] dark:hover:text-[#F4F4F6]"
+                >
+                  Load All Server URLs
+                </button>
+              </>
+            )}
+          </div>
+        </>
       )}
 
-      {/* Pagination & Server URL Loaders */}
-      <div className="flex flex-wrap items-center justify-center gap-3 pt-4">
-        {filteredAssets.length > visibleLimit && (
-          <button
-            type="button"
-            onClick={() => setVisibleLimit((prev) => prev + 48)}
-            className="rounded-lg border border-[#E0E0E7] bg-white px-4 py-2 text-xs font-medium text-[#111114] transition-colors hover:border-[#D99B00] dark:border-[#24242C] dark:bg-[#131317] dark:text-[#F4F4F6] dark:hover:border-[#F2B705]"
-          >
-            Show More ({filteredAssets.length - visibleLimit} remaining)
-          </button>
-        )}
+      {source === 'hf' && (
+        <>
+          {hfLoading && (
+            <div className="rounded-2xl border border-dashed border-[#DCDCE4] bg-white/60 px-6 py-14 text-center dark:border-[#2A2A33] dark:bg-[#0F0F13]/60">
+              <p className="text-sm font-medium text-[#111114] dark:text-[#F4F4F6]">Loading the 1,000-image Space gallery...</p>
+              <p className="mt-1 text-xs text-[#686875] dark:text-[#9CA3AF]">This happens once per page visit.</p>
+            </div>
+          )}
 
-        {hasMorePinpoint && (
-          <>
-            <button
-              type="button"
-              disabled={loadingPinpoint}
-              onClick={() => void handleLoadPinpoint(false)}
-              className="flex items-center gap-2 rounded-lg border border-[#E0E0E7] bg-white px-5 py-2.5 text-xs font-semibold text-[#111114] transition-colors hover:border-[#F2B705] hover:bg-[#FFFBEB] disabled:opacity-50 dark:border-[#24242C] dark:bg-[#131317] dark:text-[#F4F4F6] dark:hover:border-[#F2B705] dark:hover:bg-[#1C1C22]"
+          {hfError && (
+            <div
+              role="alert"
+              className="border border-[#DC2626]/40 bg-[#FEF2F2] p-4 text-sm text-[#991B1B] dark:border-[#DC2626]/50 dark:bg-[#1B1214] dark:text-[#FCA5A5]"
             >
-              <Plus className="h-4 w-4 text-[#9A6700] dark:text-[#F2B705]" aria-hidden="true" />
-              <span>
-                {loadingPinpoint
-                  ? 'Loading PinPoint URLs...'
-                  : `Load PinPoint (+24)${pinpointTotal !== null ? ` · ${pinpointOffset}/${pinpointTotal}` : ''}`}
-              </span>
-            </button>
+              {hfError}
+            </div>
+          )}
 
-            <button
-              type="button"
-              disabled={loadingPinpoint}
-              onClick={() => void handleLoadPinpoint(true)}
-              className="rounded-lg border border-[#DCDCE4] bg-[#F6F6F8] px-4 py-2.5 text-xs font-medium text-[#4B4B57] transition-colors hover:border-[#D99B00] hover:text-[#111114] disabled:opacity-50 dark:border-[#2A2A33] dark:bg-[#0A0A0C] dark:text-[#D4D4D8] dark:hover:border-[#F2B705] dark:hover:text-[#F4F4F6]"
-            >
-              Load All Server URLs
-            </button>
-          </>
-        )}
-      </div>
+          {hfAssets !== null && (
+            <>
+              <p className="text-xs text-[#686875] dark:text-[#9CA3AF]">
+                {hfTotal} PinPoint images indexed by the fine-tuned BGE-VL model on the Hugging Face Space. Thumbnails
+                load from the Pinterest CDN. Use any image as a reference; the Space searches all {hfTotal} images.
+              </p>
+
+              <div className="grid grid-cols-1 gap-x-6 gap-y-8 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                {displayedHfAssets.map((asset) => {
+                  const isRef = referenceIds.includes(asset.id);
+                  return (
+                    <article key={asset.id} className="group hover-lift space-y-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          ensureAssetInPool(asset);
+                          onInspectAsset(asset);
+                        }}
+                        className="relative block w-full overflow-hidden rounded-xl border border-[#E3E3EA] bg-white shadow-[0_1px_2px_rgba(16,16,24,0.04),0_18px_40px_-34px_rgba(16,16,24,0.6)] transition-all duration-300 group-hover:-translate-y-0.5 group-hover:border-[#D99B00]/70 dark:border-[#24242C] dark:bg-[#131317] dark:group-hover:border-[#F2B705]/60"
+                      >
+                        <AssetVisual asset={asset} className="aspect-[4/3] w-full" />
+                        {isRef && (
+                          <span className="absolute top-2 left-2 rounded-full bg-[#F2B705] px-2 py-0.5 text-[10px] font-semibold text-[#0A0A0C]">
+                            REF
+                          </span>
+                        )}
+                      </button>
+
+                      <div className="space-y-1">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <h2 className="truncate text-sm font-medium text-[#111114] dark:text-[#F4F4F6]">{asset.title}</h2>
+                          {isRef && (
+                            <span className="shrink-0 font-mono text-[11px] text-[#9A6700] dark:text-[#F2B705]">Active</span>
+                          )}
+                        </div>
+                        <p className="truncate font-mono text-[11px] text-[#686875] dark:text-[#9CA3AF]">{asset.id}</p>
+                        <div className="flex items-center gap-3 pt-1 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => handleUseHfAsset(0, asset)}
+                            className="text-[#52525E] transition-colors hover:text-[#9A6700] dark:text-[#9CA3AF] dark:hover:text-[#F2B705]"
+                          >
+                            Use in Slot 1
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleUseHfAsset(1, asset)}
+                            className="text-[#52525E] transition-colors hover:text-[#9A6700] dark:text-[#9CA3AF] dark:hover:text-[#F2B705]"
+                          >
+                            Slot 2
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+
+              {(hfAssets?.length ?? 0) > hfVisibleLimit && (
+                <div className="flex justify-center pt-4">
+                  <button
+                    type="button"
+                    onClick={() => setHfVisibleLimit((prev) => prev + 48)}
+                    className="rounded-lg border border-[#E0E0E7] bg-white px-4 py-2 text-xs font-medium text-[#111114] transition-colors hover:border-[#D99B00] dark:border-[#24242C] dark:bg-[#131317] dark:text-[#F4F4F6] dark:hover:border-[#F2B705]"
+                  >
+                    Show More ({(hfAssets?.length ?? 0) - hfVisibleLimit} remaining)
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </>
+      )}
     </div>
   );
 }

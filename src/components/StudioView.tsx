@@ -84,7 +84,7 @@ export function StudioView({
   onClearBenchmark,
   topKChoice = 'all',
   onChangeTopKChoice,
-  backend = 'builtin',
+  backend = 'huggingface',
   onChangeBackend,
 }: StudioViewProps) {
   const refUploadInput0 = useRef<HTMLInputElement>(null);
@@ -187,7 +187,7 @@ export function StudioView({
             </div>
             {backend === 'huggingface' && (
               <p className="text-[11px] leading-relaxed text-[#686875] dark:text-[#9CA3AF]">
-                Runs the fine-tuned BGE-VL model on Hugging Face ZeroGPU over 37 PinPoint sample images,
+                Runs the fine-tuned BGE-VL model on Hugging Face Space over 1,000 PinPoint images,
                 replacing the 18-asset gallery below. The first query can take longer while the model wakes up.
               </p>
             )}
