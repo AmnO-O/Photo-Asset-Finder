@@ -267,11 +267,22 @@ def main():
         raise SystemExit("--batch-size and --workers must be 1 or more")
 
     project = Path(args.project)
+    # The repo ships pinpoint-data/ (signatures, sample images, licence) so a
+    # fresh clone (e.g. on Kaggle) works without the local Python project.
+    repo_data = ROOT.parent / "pinpoint-data"
+
+    def pick(explicit, project_path: Path, repo_path: Path) -> Path:
+        if explicit:
+            return Path(explicit)
+        return project_path if project_path.exists() else repo_path
+
     checkpoint = Path(args.checkpoint) if args.checkpoint else project / "kaggle_results" / "project" / "artifacts" / "retriever.pt"
-    samples_path = Path(args.samples) if args.samples else project / "sample_dataset" / "samples.json"
-    images_root = Path(args.images) if args.images else project / "sample_dataset" / "images"
-    signatures_path = (
-        Path(args.gallery_signatures) if args.gallery_signatures else project / "pinpoint-dataset" / "index_signatures.txt"
+    samples_path = pick(args.samples, project / "sample_dataset" / "samples.json", repo_data / "sample_dataset" / "samples.json")
+    images_root = pick(args.images, project / "sample_dataset" / "images", repo_data / "sample_dataset" / "images")
+    signatures_path = pick(
+        args.gallery_signatures,
+        project / "pinpoint-dataset" / "index_signatures.txt",
+        repo_data / "index_signatures.txt",
     )
     for label, path in (("checkpoint", checkpoint), ("samples", samples_path), ("images", images_root)):
         if not path.exists():

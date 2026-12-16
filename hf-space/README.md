@@ -77,24 +77,28 @@ On CPU this takes about 1 hour (40 images took 3 minutes). On a Kaggle notebook
 with GPU it takes about a minute. With `--device auto` (default) the script
 uses every visible GPU: on Kaggle "GPU T4 x2" it puts one model copy on each
 T4 and splits the images between them. Use `--gpus 1` to use only one GPU.
-In a Kaggle notebook (Internet on, GPU on):
+In a Kaggle notebook (Internet on, GPU on). The repo already ships
+`pinpoint-data/` (signatures and the 37-image sample), so only the checkpoint is
+downloaded from the Hugging Face model repo:
 
-```bash
+```python
 !git clone https://github.com/AmnO-O/Photo-Asset-Finder.git
 !pip install -q -r Photo-Asset-Finder/hf-space/requirements.txt
+from huggingface_hub import hf_hub_download
+hf_hub_download("AmnO-O/photo-asset-finder-model", "retriever.pt", local_dir="/kaggle/working")
 !python Photo-Asset-Finder/hf-space/build_index.py --device cuda \
-    --checkpoint /kaggle/input/<dataset>/retriever.pt \
-    --samples /kaggle/input/<dataset>/sample_dataset/samples.json \
-    --images /kaggle/input/<dataset>/sample_dataset/images \
-    --gallery-signatures /kaggle/input/<dataset>/pinpoint-dataset/index_signatures.txt \
-    --extra-count 700 --extra-seed 42 \
+    --checkpoint /kaggle/working/retriever.pt \
+    --extra-count 963 --extra-seed 42 \
     --extra-cache /kaggle/working/extra-images \
     --out /kaggle/working/gallery
 ```
 
-Attach a Kaggle dataset with `retriever.pt`, `sample_dataset/` and
-`pinpoint-dataset/index_signatures.txt`. Then copy the two output files into
-`hf-space/gallery/` and upload the Space (`python hf-space/upload_space.py --skip-checkpoint`).
+Do not type angle-bracket placeholders such as `<dataset>` in a shell command:
+bash reads `<dataset>` as an input file redirect and fails with
+`dataset: No such file or directory`.
+
+Then copy the two output files into `hf-space/gallery/` and upload the Space
+(`python hf-space/upload_space.py --skip-checkpoint`).
 The images are not stored: only vectors (737 x 768 floats, about 2.3 MB) and the
 PinPoint CDN URLs.
 

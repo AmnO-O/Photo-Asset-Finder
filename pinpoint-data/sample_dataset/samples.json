@@ -1,0 +1,280 @@
+[
+  {
+    "query_id": "query_00001",
+    "category": "Context Fit",
+    "interest": "Travel",
+    "instruction": "Show a dress appropriate for this place",
+    "query_images": [
+      {
+        "type": "query_1",
+        "signature": "da9391c91ec61ec5048beef0ffb9f8d1",
+        "local_file": "query_00001/query_1_da9391c91ec61ec5048beef0ffb9f8d1.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/da/93/91/da9391c91ec61ec5048beef0ffb9f8d1.jpg"
+      }
+    ],
+    "positive_images_sample": [
+      {
+        "index": 1,
+        "signature": "21495ece1faf8f6f8ce68dd53413f0c9",
+        "local_file": "query_00001/pos_1_21495ece1faf8f6f8ce68dd53413f0c9.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/21/49/5e/21495ece1faf8f6f8ce68dd53413f0c9.jpg"
+      },
+      {
+        "index": 2,
+        "signature": "d5e16bae572bab0e37e9a01f3cf93136",
+        "local_file": "query_00001/pos_2_d5e16bae572bab0e37e9a01f3cf93136.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/d5/e1/6b/d5e16bae572bab0e37e9a01f3cf93136.jpg"
+      },
+      {
+        "index": 3,
+        "signature": "464e8407b7ec3c2320bbc78d5e65eae5",
+        "local_file": "query_00001/pos_3_464e8407b7ec3c2320bbc78d5e65eae5.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/46/4e/84/464e8407b7ec3c2320bbc78d5e65eae5.jpg"
+      },
+      {
+        "index": 4,
+        "signature": "e8de036560b22a0792901c148e6af593",
+        "local_file": "query_00001/pos_4_e8de036560b22a0792901c148e6af593.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/e8/de/03/e8de036560b22a0792901c148e6af593.jpg"
+      }
+    ],
+    "negative_images_sample": [
+      {
+        "index": 1,
+        "signature": "519ab9221b0c43a322c942a36978a3b7",
+        "local_file": "query_00001/neg_1_519ab9221b0c43a322c942a36978a3b7.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/51/9a/b9/519ab9221b0c43a322c942a36978a3b7.jpg"
+      },
+      {
+        "index": 2,
+        "signature": "113bf5260ce2d5440e932d8933773801",
+        "local_file": "query_00001/neg_2_113bf5260ce2d5440e932d8933773801.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/11/3b/f5/113bf5260ce2d5440e932d8933773801.jpg"
+      },
+      {
+        "index": 3,
+        "signature": "8786487d1b4a97639d8762f5bf87188a",
+        "local_file": "query_00001/neg_3_8786487d1b4a97639d8762f5bf87188a.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/87/86/48/8786487d1b4a97639d8762f5bf87188a.jpg"
+      },
+      {
+        "index": 4,
+        "signature": "160ff9764e9b31076ce4951b39d18bae",
+        "local_file": "query_00001/neg_4_160ff9764e9b31076ce4951b39d18bae.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/16/0f/f9/160ff9764e9b31076ce4951b39d18bae.jpg"
+      }
+    ],
+    "total_positives_in_dataset": 24,
+    "total_negatives_in_dataset": 29
+  },
+  {
+    "query_id": "query_00043",
+    "category": "Swap",
+    "interest": "Women's Fashion",
+    "instruction": "Change this to deep navy",
+    "query_images": [
+      {
+        "type": "query_1",
+        "signature": "b4b8b36a674d31bd63b62d37dd8bc537",
+        "local_file": "query_00043/query_1_b4b8b36a674d31bd63b62d37dd8bc537.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/b4/b8/b3/b4b8b36a674d31bd63b62d37dd8bc537.jpg"
+      }
+    ],
+    "positive_images_sample": [
+      {
+        "index": 1,
+        "signature": "7dd0e02facb69c248ce1e736dd2cad7d",
+        "local_file": "query_00043/pos_1_7dd0e02facb69c248ce1e736dd2cad7d.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/7d/d0/e0/7dd0e02facb69c248ce1e736dd2cad7d.jpg"
+      },
+      {
+        "index": 2,
+        "signature": "ee227e184338377378f6c20aa225d4ea",
+        "local_file": "query_00043/pos_2_ee227e184338377378f6c20aa225d4ea.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/ee/22/7e/ee227e184338377378f6c20aa225d4ea.jpg"
+      },
+      {
+        "index": 3,
+        "signature": "d4645c87c1cc09527aa570d19717cbbf",
+        "local_file": "query_00043/pos_3_d4645c87c1cc09527aa570d19717cbbf.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/d4/64/5c/d4645c87c1cc09527aa570d19717cbbf.jpg"
+      },
+      {
+        "index": 4,
+        "signature": "41b52ca3b9c5fdc1a34c93ab7c4f4657",
+        "local_file": "query_00043/pos_4_41b52ca3b9c5fdc1a34c93ab7c4f4657.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/41/b5/2c/41b52ca3b9c5fdc1a34c93ab7c4f4657.jpg"
+      }
+    ],
+    "negative_images_sample": [
+      {
+        "index": 1,
+        "signature": "eb872404cdac3f9a69a2ddd22a81438a",
+        "local_file": "query_00043/neg_1_eb872404cdac3f9a69a2ddd22a81438a.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/eb/87/24/eb872404cdac3f9a69a2ddd22a81438a.jpg"
+      },
+      {
+        "index": 2,
+        "signature": "0c5fcaf76074c0328e4fd2d06389661e",
+        "local_file": "query_00043/neg_2_0c5fcaf76074c0328e4fd2d06389661e.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/0c/5f/ca/0c5fcaf76074c0328e4fd2d06389661e.jpg"
+      },
+      {
+        "index": 3,
+        "signature": "05f8251ba3b8f5f864749e8779ef436f",
+        "local_file": "query_00043/neg_3_05f8251ba3b8f5f864749e8779ef436f.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/05/f8/25/05f8251ba3b8f5f864749e8779ef436f.jpg"
+      },
+      {
+        "index": 4,
+        "signature": "e53b4ceb1d771b4a309ff49f7dcec5fa",
+        "local_file": "query_00043/neg_4_e53b4ceb1d771b4a309ff49f7dcec5fa.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/e5/3b/4c/e53b4ceb1d771b4a309ff49f7dcec5fa.jpg"
+      }
+    ],
+    "total_positives_in_dataset": 7,
+    "total_negatives_in_dataset": 20
+  },
+  {
+    "query_id": "query_00729",
+    "category": "Context Fit",
+    "interest": "Women's Fashion",
+    "instruction": "bedroom, same aesthetic",
+    "query_images": [
+      {
+        "type": "query_1",
+        "signature": "f8add0f0e359e6886b9762291aa621a4",
+        "local_file": "query_00729/query_1_f8add0f0e359e6886b9762291aa621a4.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/f8/ad/d0/f8add0f0e359e6886b9762291aa621a4.jpg"
+      },
+      {
+        "type": "query_2",
+        "signature": "d43eb06a0461902ece9fb28280bd0fc5",
+        "local_file": "query_00729/query_2_d43eb06a0461902ece9fb28280bd0fc5.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/d4/3e/b0/d43eb06a0461902ece9fb28280bd0fc5.jpg"
+      }
+    ],
+    "positive_images_sample": [
+      {
+        "index": 1,
+        "signature": "61ec3d06b7c08cf068f92f24e8721716",
+        "local_file": "query_00729/pos_1_61ec3d06b7c08cf068f92f24e8721716.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/61/ec/3d/61ec3d06b7c08cf068f92f24e8721716.jpg"
+      },
+      {
+        "index": 2,
+        "signature": "d46418c268b305f0fc3883a280fc5387",
+        "local_file": "query_00729/pos_2_d46418c268b305f0fc3883a280fc5387.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/d4/64/18/d46418c268b305f0fc3883a280fc5387.jpg"
+      },
+      {
+        "index": 3,
+        "signature": "8387de70709db6ec3eca3effaab97147",
+        "local_file": "query_00729/pos_3_8387de70709db6ec3eca3effaab97147.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/83/87/de/8387de70709db6ec3eca3effaab97147.jpg"
+      },
+      {
+        "index": 4,
+        "signature": "719461252544f55c4e4d5dddf6ffa7af",
+        "local_file": "query_00729/pos_4_719461252544f55c4e4d5dddf6ffa7af.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/71/94/61/719461252544f55c4e4d5dddf6ffa7af.jpg"
+      }
+    ],
+    "negative_images_sample": [
+      {
+        "index": 1,
+        "signature": "c9f146680bd90dee208037d77753f23a",
+        "local_file": "query_00729/neg_1_c9f146680bd90dee208037d77753f23a.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/c9/f1/46/c9f146680bd90dee208037d77753f23a.jpg"
+      },
+      {
+        "index": 2,
+        "signature": "7ef48e7228869f6bb451b5803510c6fc",
+        "local_file": "query_00729/neg_2_7ef48e7228869f6bb451b5803510c6fc.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/7e/f4/8e/7ef48e7228869f6bb451b5803510c6fc.jpg"
+      },
+      {
+        "index": 3,
+        "signature": "32330f0d6e7abeafc2e3299b24d680a8",
+        "local_file": "query_00729/neg_3_32330f0d6e7abeafc2e3299b24d680a8.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/32/33/0f/32330f0d6e7abeafc2e3299b24d680a8.jpg"
+      },
+      {
+        "index": 4,
+        "signature": "6252feb0b2ff3dd439f979627f5c692c",
+        "local_file": "query_00729/neg_4_6252feb0b2ff3dd439f979627f5c692c.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/62/52/fe/6252feb0b2ff3dd439f979627f5c692c.jpg"
+      }
+    ],
+    "total_positives_in_dataset": 17,
+    "total_negatives_in_dataset": 38
+  },
+  {
+    "query_id": "query_00424",
+    "category": "Swap",
+    "interest": "Food and Drinks",
+    "instruction": "Use traditional pots",
+    "query_images": [
+      {
+        "type": "query_1",
+        "signature": "f49ab8696716349f4e9193805c44fc13",
+        "local_file": "query_00424/query_1_f49ab8696716349f4e9193805c44fc13.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/f4/9a/b8/f49ab8696716349f4e9193805c44fc13.jpg"
+      }
+    ],
+    "positive_images_sample": [
+      {
+        "index": 1,
+        "signature": "559ccf67d09361cd21b91ef131cf6631",
+        "local_file": "query_00424/pos_1_559ccf67d09361cd21b91ef131cf6631.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/55/9c/cf/559ccf67d09361cd21b91ef131cf6631.jpg"
+      },
+      {
+        "index": 2,
+        "signature": "21e101ce755bbb5572a8afd1b5d9fa1a",
+        "local_file": "query_00424/pos_2_21e101ce755bbb5572a8afd1b5d9fa1a.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/21/e1/01/21e101ce755bbb5572a8afd1b5d9fa1a.jpg"
+      },
+      {
+        "index": 3,
+        "signature": "aea3b72ebb45b9a29242f4e18451f643",
+        "local_file": "query_00424/pos_3_aea3b72ebb45b9a29242f4e18451f643.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/ae/a3/b7/aea3b72ebb45b9a29242f4e18451f643.jpg"
+      },
+      {
+        "index": 4,
+        "signature": "90fdbf685304b25cdf4506416cf126eb",
+        "local_file": "query_00424/pos_4_90fdbf685304b25cdf4506416cf126eb.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/90/fd/bf/90fdbf685304b25cdf4506416cf126eb.jpg"
+      }
+    ],
+    "negative_images_sample": [
+      {
+        "index": 1,
+        "signature": "d2ebf98136fa7dfb60938753fa1ae24a",
+        "local_file": "query_00424/neg_1_d2ebf98136fa7dfb60938753fa1ae24a.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/d2/eb/f9/d2ebf98136fa7dfb60938753fa1ae24a.jpg"
+      },
+      {
+        "index": 2,
+        "signature": "571769dfba0aa8a30f9c42889bd6b28c",
+        "local_file": "query_00424/neg_2_571769dfba0aa8a30f9c42889bd6b28c.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/57/17/69/571769dfba0aa8a30f9c42889bd6b28c.jpg"
+      },
+      {
+        "index": 3,
+        "signature": "e258b52b0a30eb5eb15450b8206754d3",
+        "local_file": "query_00424/neg_3_e258b52b0a30eb5eb15450b8206754d3.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/e2/58/b5/e258b52b0a30eb5eb15450b8206754d3.jpg"
+      },
+      {
+        "index": 4,
+        "signature": "9fa73bf6bbc06a105181fc25634707e0",
+        "local_file": "query_00424/neg_4_9fa73bf6bbc06a105181fc25634707e0.jpg",
+        "cdn_url": "https://i.pinimg.com/736x/9f/a7/3b/9fa73bf6bbc06a105181fc25634707e0.jpg"
+      }
+    ],
+    "total_positives_in_dataset": 5,
+    "total_negatives_in_dataset": 33
+  }
+]
