@@ -14,9 +14,10 @@ project (change with --project or the CR_PROJECT_DIR environment variable):
 The gallery holds every distinct image in the sample annotations. Images stay
 remote (Pinterest CDN URLs); only the vectors are stored here.
 
-Extra diverse images (optional):
+Extra diverse images (default 1,963, so 37 sample + 1,963 extra = 2,000):
 
-    python hf-space/build_index.py --extra-count 700 --extra-seed 42
+    python hf-space/build_index.py --extra-count 1963 --extra-seed 42
+    python hf-space/build_index.py --extra-count 0     # sample gallery only (37)
 
   - Reads the PinPoint gallery signatures (default
     <project>/pinpoint-dataset/index_signatures.txt, one 32-hex signature per
@@ -253,7 +254,7 @@ def main():
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
     parser.add_argument("--gpus", type=int, default=0, help="Max CUDA GPUs to use (0 = all visible; e.g. 1 on Kaggle GPU T4 x2 to save memory)")
-    parser.add_argument("--extra-count", type=int, default=0, help="Number of extra PinPoint images to add (e.g. 700); 0 = sample gallery only")
+    parser.add_argument("--extra-count", type=int, default=1963, help="Number of extra PinPoint images to add (default 1963 = 2,000 with the 37 sample images); 0 = sample gallery only")
     parser.add_argument("--extra-seed", type=int, default=42, help="Seed for the random sample (default 42)")
     parser.add_argument("--gallery-signatures", default=None, help="Default: <project>/pinpoint-dataset/index_signatures.txt")
     parser.add_argument("--extra-cache", default=None, help="Downloaded images cache (default: system temp folder / paf-extra-gallery)")

@@ -215,7 +215,7 @@ export function GalleryView({
             Indexed Asset Pool
           </h1>
           <p className="mt-1.5 max-w-2xl text-sm text-[#686875] dark:text-[#9CA3AF]">
-            Browse the 18 indexed local plates, or open the 1,000-image BGE-VL Space gallery. Images load from their
+            Browse the 18 indexed local images, or open the 2,000-image BGE-VL Space gallery. Images load from their
             public URLs; no image files are stored in the web app.
           </p>
         </div>
@@ -467,7 +467,7 @@ export function GalleryView({
         <>
           {hfLoading && (
             <div className="rounded-2xl border border-dashed border-[#DCDCE4] bg-white/60 px-6 py-14 text-center dark:border-[#2A2A33] dark:bg-[#0F0F13]/60">
-              <p className="text-sm font-medium text-[#111114] dark:text-[#F4F4F6]">Loading the 1,000-image Space gallery...</p>
+              <p className="text-sm font-medium text-[#111114] dark:text-[#F4F4F6]">Loading the 2,000-image Space gallery...</p>
               <p className="mt-1 text-xs text-[#686875] dark:text-[#9CA3AF]">This happens once per page visit.</p>
             </div>
           )}

@@ -22,9 +22,9 @@ index.
   (`<owner>/photo-asset-finder-model`, file `retriever.pt`) because a free Space is
   limited to 1 GB of repo storage, and `app.py` downloads it on first use. This is the checkpoint that scored Recall@1 0.426,
   Recall@5 0.734 and Recall@10 0.826 on the 4,181-query CIRR validation set.
-- **Search:** `faiss.IndexFlatIP` over 37 gallery images (768-d, unit length).
-  The gallery is the PinPoint sample set. Images stay on their public CDN URLs;
-  no licensed image files are stored in this Space.
+- **Search:** `faiss.IndexFlatIP` over 2,000 gallery images (768-d, unit length):
+  the 37 PinPoint sample images plus 1,963 random PinPoint images. Images stay
+  on their public CDN URLs; no licensed image files are stored in this Space.
 - **Modes:** `composed` (reference images + text), `image` (reference images
   only), `text` (text only).
 
@@ -53,19 +53,22 @@ index.
 - `src/models/` - copies of `BGERetriever` and `MultiImageFusion` from the
   project.
 
-## Diverse gallery (700 extra PinPoint images)
+## Diverse gallery (2,000 images: 37 sample + 1,963 extra PinPoint images)
 
-The sample gallery has only 37 images. To add 700 random PinPoint images:
+The sample gallery has only 37 images. By default the script adds 1,963 random
+PinPoint images to make a 2,000-image gallery:
 
 ```bash
-python hf-space/build_index.py --extra-count 700 --extra-seed 42 --device auto
+python hf-space/build_index.py --extra-count 1963 --extra-seed 42 --device auto
 ```
+
+Use `--extra-count 0` for the 37-image sample gallery only.
 
 What the script does:
 
 - Reads `pinpoint-dataset/index_signatures.txt` (109,600 signatures, 37 already in
   the sample), drops duplicates, shuffles with `random.Random(42)` and takes the
-  first valid images. Same seed = same 700 images.
+  first valid images. Same seed = same 1,963 images.
 - Validates each URL (`https://i.pinimg.com/736x/aa/bb/cc/<sig>.jpg`): HTTP 200,
   image type, 4 KB..15 MB, opens with PIL, at least 64x64 pixels. Good images are
   cached in the system temp folder (`--extra-cache`).
@@ -73,8 +76,8 @@ What the script does:
   `gallery/index.faiss` and `gallery/gallery.json` (`count` and an `extra` block
   with source, seed, accepted ids, candidates tried).
 
-On CPU this takes about 1 hour (40 images took 3 minutes). On a Kaggle notebook
-with GPU it takes about a minute. With `--device auto` (default) the script
+On a Kaggle notebook with GPU, encoding is fast; most of the time goes to
+downloading and checking about 2,000 URLs. With `--device auto` (default) the script
 uses every visible GPU: on Kaggle "GPU T4 x2" it puts one model copy on each
 T4 and splits the images between them. Use `--gpus 1` to use only one GPU.
 In a Kaggle notebook (Internet on, GPU on). The repo already ships
@@ -88,7 +91,7 @@ from huggingface_hub import hf_hub_download
 hf_hub_download("AmnO-O/photo-asset-finder-model", "retriever.pt", local_dir="/kaggle/working")
 !python Photo-Asset-Finder/hf-space/build_index.py --device cuda \
     --checkpoint /kaggle/working/retriever.pt \
-    --extra-count 963 --extra-seed 42 \
+    --extra-count 1963 --extra-seed 42 \
     --extra-cache /kaggle/working/extra-images \
     --out /kaggle/working/gallery
 ```
@@ -99,7 +102,7 @@ bash reads `<dataset>` as an input file redirect and fails with
 
 Then copy the two output files into `hf-space/gallery/` and upload the Space
 (`python hf-space/upload_space.py --skip-checkpoint`).
-The images are not stored: only vectors (737 x 768 floats, about 2.3 MB) and the
+The images are not stored: only vectors (2,000 x 768 floats, about 6 MB) and the
 PinPoint CDN URLs.
 
 ## Hardware

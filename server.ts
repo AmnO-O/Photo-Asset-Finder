@@ -13,6 +13,16 @@ import type { BenchmarkQuery, GalleryAsset, RankedMatch, RetrievalRequest } from
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+// Load an optional local .env file (for example LLM_API_KEY). Values that are
+// already set in the real environment win over the file.
+try {
+  if (typeof process.loadEnvFile === 'function') {
+    process.loadEnvFile(path.resolve(__dirname, '.env'));
+  }
+} catch {
+  // No .env file: use the environment as is.
+}
+
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
 
@@ -432,6 +442,7 @@ function parseHfCards(html: string): HfCard[] {
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1); // Render sits behind one proxy; gives each visitor a real req.ip
   app.use(express.json({ limit: '12mb' }));
 
   app.get('/api/health', (_req, res) => {
@@ -441,6 +452,7 @@ async function startServer() {
       galleryCount: CURATED_GALLERY.length,
       pinpointData: hasPinpointData(),
       externalBridgeConfigured: Boolean(process.env.EXTERNAL_RETRIEVAL_API_URL),
+      llmConfigured: Boolean(process.env.LLM_API_KEY),
     });
   });
 
@@ -448,7 +460,7 @@ async function startServer() {
     res.json({ assets: CURATED_GALLERY });
   });
 
-  // The gallery index built on Kaggle (1,000 PinPoint images) stores one URL per
+  // The gallery index built on Kaggle (2,000 PinPoint images) stores one URL per
   // image; no image files are copied into the repo. The client loads this only
   // when the user opens the Space gallery view.
   let cachedHfGallery: { count: number; images: Array<{ id: string; url: string }> } | null = null;
@@ -593,6 +605,92 @@ async function startServer() {
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Retrieval failed';
       return res.status(400).json({ error: message });
+    }
+  });
+
+  // Optional query helper: an LLM rewrites short text into a clearer retrieval
+  // instruction. It never touches the ranking; BGE-VL or the built-in engine
+  // still ranks the images. Works with any OpenAI-compatible chat endpoint.
+  const LLM_API_URL = process.env.LLM_API_URL || 'https://api.groq.com/openai/v1/chat/completions';
+  const LLM_MODEL = process.env.LLM_MODEL || 'openai/gpt-oss-120b';
+  // Small in-memory guard: the free LLM tier has a low daily limit, so one
+  // visitor must not spend it for everyone. 10 requests a minute per IP.
+  const improveHits = new Map<string, number[]>();
+  function allowImprove(ip: string): boolean {
+    const now = Date.now();
+    const recent = (improveHits.get(ip) ?? []).filter((t) => now - t < 60_000);
+    if (recent.length >= 10) {
+      improveHits.set(ip, recent);
+      return false;
+    }
+    recent.push(now);
+    improveHits.set(ip, recent);
+    if (improveHits.size > 5000) improveHits.clear();
+    return true;
+  }
+  app.post('/api/improve-query', async (req, res) => {
+    const body = (req.body ?? {}) as { instruction?: string; mode?: string };
+    const rawInstruction = String(body.instruction ?? '').trim();
+    const requestedMode = String(body.mode ?? 'text');
+    const rawMode = ['composed', 'image', 'sketch', 'text'].includes(requestedMode) ? requestedMode : 'text';
+    if (!rawInstruction) {
+      return res.status(400).json({ error: 'Write a short query first, then press Improve query.' });
+    }
+    if (rawInstruction.length > 600) {
+      return res.status(400).json({ error: 'The query is too long to improve. Keep it under 600 characters.' });
+    }
+    if (!allowImprove(req.ip ?? 'unknown')) {
+      return res.status(429).json({ error: 'Too many Improve query requests. Wait a minute, then try again.' });
+    }
+    const apiKey = process.env.LLM_API_KEY;
+    if (!apiKey) {
+      return res.status(503).json({ error: 'Improve query is not set up on this server. Add LLM_API_KEY to the environment.' });
+    }
+    try {
+      const response = await fetch(LLM_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({
+          model: LLM_MODEL,
+          messages: [
+            {
+              role: 'system',
+              content:
+                'You rewrite a short photo search instruction into one clear, concrete English sentence for a composed image retrieval model. Keep the user intent and fit the query mode: composed changes a reference photo, image/sketch describes what to find (a sketch may add text), text describes the wanted photo. Add visual detail about subject, lighting, colour, time of day, mood, or material only when it fits the original meaning. Never invent a new object, place, or action. Reply with the rewritten instruction only: one sentence, at most 35 words, no quotes, no list, no explanation.',
+            },
+            { role: 'user', content: `Mode: ${rawMode}\nQuery: ${rawInstruction}` },
+          ],
+          max_completion_tokens: 500,
+          reasoning_effort: 'low',
+        }),
+        signal: AbortSignal.timeout(25000),
+      });
+      if (response.status === 429) {
+        return res.status(429).json({ error: 'The AI helper is over its free limit right now. Wait a minute, then try again.' });
+      }
+      if (!response.ok) {
+        return res.status(502).json({ error: `The AI helper returned an error (${response.status}). Try again in a moment.` });
+      }
+      const data = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
+      let improved = String(data.choices?.[0]?.message?.content ?? '')
+        .replace(/```[a-z]*\n?/gi, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .replace(/^(improved |rewritten )?(instruction|query)\s*:\s*/i, '')
+        .replace(/^["'`\u201c\u201d]+|["'`\u201c\u201d]+$/g, '')
+        .trim();
+      if (!improved) {
+        return res.status(502).json({ error: 'The AI helper gave an empty answer. Try again in a moment.' });
+      }
+      if (improved.length > 400) improved = `${improved.slice(0, 399).trimEnd()}\u2026`;
+      return res.json({ instruction: improved, model: LLM_MODEL });
+    } catch (err) {
+      const timedOut = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+      return res.status(502).json({
+        error: timedOut
+          ? 'The AI helper took too long to answer. Try again in a moment.'
+          : 'Could not reach the AI helper. Try again in a moment.',
+      });
     }
   });
 

@@ -38,6 +38,9 @@ report/main.pdf
 # Local production build
 dist/
 
+# Local secrets (LLM API key, etc.)
+/.env
+
 # Hugging Face Space secrets and checkpoint
 hf-space/.env
 hf-space/model/

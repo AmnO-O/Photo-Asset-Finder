@@ -324,6 +324,15 @@ $401\times301$ to $1006\times755$ pixels, and the ink pixel count stayed the sam
 before and after the change of view. Escape and the Close button both return to
 the inline pad and restore page scrolling.
 
+\paragraph{Query helper and retrieval core.} The Studio has an optional
+\emph{Improve query} button beside the text box. It sends the text to a free
+LLM (\texttt{openai/gpt-oss-120b} through the Groq free API). The LLM returns one
+clearer sentence, the text box shows it, and an Undo link restores the old text.
+The helper only changes words. It never sees or ranks images. The retrieval core
+of the live web app is the fine-tuned BGE-VL model on the Hugging Face Space,
+which searches a FAISS index of 2,000 PinPoint image vectors. The built-in
+TypeScript engine stays available for local use and for the five-query benchmark.
+
 \paragraph{Gallery and EDA.} The Gallery workspace browses the index with
 collection filters and a text filter. The EDA workspace reads the PinPoint rows
 server-side, shows one page of nine queries with their reference and positive
@@ -486,6 +495,7 @@ application.
 \textbf{Tool} & \textbf{What it did} & \textbf{What I checked} \\
 \midrule
 \fillme{Freebuff (Buffy coding agent)} & \fillme{UI components, sketch pad, retrieval scoring, EDA loader} & \fillme{ran the app, tested all four modes, read the diffs} \\
+\texttt{openai/gpt-oss-120b} (Groq free API) & At runtime only: the optional \emph{Improve query} button rewrites the query text. It never ranks images. & Checked that only the text changes; the ranked images come from BGE-VL. \\
 \fillme{add a tool if used} & \fillme{what it did} & \fillme{how you verified it} \\
 \bottomrule
 \end{tabularx}

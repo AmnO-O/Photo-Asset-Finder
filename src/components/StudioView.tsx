@@ -1,5 +1,5 @@
-import { useRef } from 'react';
-import { X, Search, SlidersHorizontal, ArrowUpRight, Upload } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { X, Search, SlidersHorizontal, ArrowUpRight, Upload, Sparkles } from 'lucide-react';
 import type {
   BenchmarkQuery,
   EngineBackend,
@@ -8,11 +8,14 @@ import type {
   PresetQuery,
   RankedMatch,
   RetrievalMode,
+  RetrievalRequest,
   RetrievalResponse,
 } from '../core/types';
 import { computeStage1RankDeltas } from '../core/eda';
 import { AssetVisual } from './AssetVisual';
-import { SketchPad } from './SketchPad';
+import { SketchPad, type SketchPadHandle } from './SketchPad';
+
+const RETRIEVAL_MODES: RetrievalMode[] = ['composed', 'image', 'sketch', 'text'];
 
 interface StudioViewProps {
   gallery: GalleryAsset[];
@@ -41,7 +44,8 @@ interface StudioViewProps {
   onToggleSubsetEnabled: (val: boolean) => void;
   onToggleSubsetId: (assetId: string) => void;
   onApplyPreset: (preset: PresetQuery) => void;
-  onRunRetrieve: () => void;
+  onRunRetrieve: (overrides?: Partial<RetrievalRequest>) => void;
+  onImproveQuery?: (instruction: string) => Promise<{ instruction: string; model: string }>;
   onInspectMatch: (match: RankedMatch) => void;
   activeBenchmark?: BenchmarkQuery | null;
   onClearBenchmark?: () => void;
@@ -79,6 +83,7 @@ export function StudioView({
   onToggleSubsetId,
   onApplyPreset,
   onRunRetrieve,
+  onImproveQuery,
   onInspectMatch,
   activeBenchmark = null,
   onClearBenchmark,
@@ -90,6 +95,19 @@ export function StudioView({
   const refUploadInput0 = useRef<HTMLInputElement>(null);
   const refUploadInput1 = useRef<HTMLInputElement>(null);
   const refUploadHeaderInput = useRef<HTMLInputElement>(null);
+  const sketchRef = useRef<SketchPadHandle>(null);
+  const [hasSketch, setHasSketch] = useState(false);
+  const [isPreparingSketch, setIsPreparingSketch] = useState(false);
+  const [isImproving, setIsImproving] = useState(false);
+  const [improveError, setImproveError] = useState<string | null>(null);
+  const [improveUndo, setImproveUndo] = useState<string | null>(null);
+  const [improvedText, setImprovedText] = useState<string | null>(null);
+  const [improveModel, setImproveModel] = useState<string | null>(null);
+
+  // Old helper errors belong to the old mode.
+  useEffect(() => {
+    setImproveError(null);
+  }, [mode]);
 
   const assetMap = new Map(gallery.map((a) => [a.id, a]));
   const ref1 = referenceIds[0] ? assetMap.get(referenceIds[0]) ?? null : null;
@@ -126,9 +144,71 @@ export function StudioView({
   const canSubmit =
     mode === 'text'
       ? instruction.trim().length > 0
-      : mode === 'image' || mode === 'sketch'
+      : mode === 'image'
         ? referenceIds.length > 0
-        : referenceIds.length > 0 || instruction.trim().length > 0;
+        : mode === 'sketch'
+          ? hasSketch || instruction.trim().length > 0
+          : referenceIds.length > 0 || instruction.trim().length > 0;
+
+  // Sketch mode has one action: use the drawing when it exists, else search
+  // with the text box alone.
+  async function handleRetrieveClick() {
+    if (mode === 'sketch') {
+      if (isPreparingSketch) return;
+      setIsPreparingSketch(true);
+      try {
+        const file = await sketchRef.current?.getSketchFile();
+        if (file) {
+          await onUploadReference(file, 0);
+        } else if (instruction.trim().length > 0) {
+          onRunRetrieve({ mode: 'text' });
+        }
+      } finally {
+        setIsPreparingSketch(false);
+      }
+      return;
+    }
+    onRunRetrieve();
+  }
+
+  async function handleImproveQuery() {
+    if (!onImproveQuery || isImproving || instruction.trim().length === 0) return;
+    setIsImproving(true);
+    setImproveError(null);
+    const before = instruction;
+    try {
+      const result = await onImproveQuery(before);
+      setImproveUndo(before);
+      setImprovedText(result.instruction);
+      setImproveModel(result.model);
+      onChangeInstruction(result.instruction);
+    } catch (err) {
+      setImproveError(err instanceof Error ? err.message : 'Could not improve the query. Try again.');
+    } finally {
+      setIsImproving(false);
+    }
+  }
+
+  function handleUndoImprove() {
+    if (improveUndo === null) return;
+    onChangeInstruction(improveUndo);
+    setImproveUndo(null);
+    setImprovedText(null);
+    setImproveModel(null);
+    setImproveError(null);
+  }
+
+  function handleModeKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    if (!['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(e.key)) return;
+    e.preventDefault();
+    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
+    const tabs = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    const focusedIndex = tabs.indexOf(document.activeElement as HTMLButtonElement);
+    const currentIndex = focusedIndex >= 0 ? focusedIndex : RETRIEVAL_MODES.indexOf(mode);
+    const next = RETRIEVAL_MODES[(currentIndex + step + RETRIEVAL_MODES.length) % RETRIEVAL_MODES.length];
+    onChangeMode(next);
+    tabs[RETRIEVAL_MODES.indexOf(next)]?.focus();
+  }
 
   async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>, slot?: 0 | 1) {
     const file = e.target.files?.[0];
@@ -138,18 +218,35 @@ export function StudioView({
     e.target.value = '';
   }
 
+  // The note and gold outline show only while the box still holds the rewritten text.
+  const improveApplied = improveUndo !== null && improvedText === instruction;
+
+  const retrieveButton = (
+    <button
+      type="button"
+      disabled={!canSubmit || isLoading || isUploadingRef || isPreparingSketch}
+      onClick={() => void handleRetrieveClick()}
+      className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#F2B705] px-4 py-3 text-sm font-semibold text-[#0A0A0C] shadow-[0_12px_28px_-16px_rgba(242,183,5,0.95)] transition-all duration-150 hover:bg-[#E5AC04] hover:shadow-[0_16px_34px_-16px_rgba(242,183,5,0.95)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F2B705] active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none dark:hover:bg-[#FACC15]"
+    >
+      <Search className="h-4 w-4" aria-hidden="true" />
+      <span>{isLoading || isUploadingRef || isPreparingSketch ? 'Retrieving...' : 'Retrieve Assets'}</span>
+    </button>
+  );
+
   return (
     <div className="mx-auto max-w-[1440px] px-6 py-8">
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-        {/* Left Query Workbench Rail */}
-        <aside className="surface-card animate-fade-up space-y-6 p-5 lg:col-span-4 lg:self-start">
+        {/* Left Query Workbench Rail. On desktop it stays in view and scrolls inside;
+            the Retrieve button is pinned to the panel bottom so it never covers content. */}
+        <aside className="surface-card animate-fade-up flex flex-col lg:sticky lg:top-[78px] lg:col-span-4 lg:max-h-[calc(100vh-125px)] lg:self-start">
+          <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-5">
           <div>
             <p className="micro-label">Composed image retrieval</p>
             <h1 className="mt-1.5 font-['Outfit'] text-2xl font-semibold tracking-tight text-[#111114] dark:text-[#F4F4F6]">
               Composed Retrieval Studio
             </h1>
             <p className="mt-1.5 text-sm leading-relaxed text-[#686875] dark:text-[#9CA3AF]">
-              Describe the change you want, then pick one or two reference plates to search the indexed gallery.
+              Describe the change you want, then pick one or two reference images to search the indexed gallery.
             </p>
           </div>
 
@@ -187,7 +284,7 @@ export function StudioView({
             </div>
             {backend === 'huggingface' && (
               <p className="text-[11px] leading-relaxed text-[#686875] dark:text-[#9CA3AF]">
-                Runs the fine-tuned BGE-VL model on Hugging Face Space over 1,000 PinPoint images,
+                Runs the fine-tuned BGE-VL model on Hugging Face Space over 2,000 PinPoint images,
                 replacing the 18-asset gallery below. The first query can take longer while the model wakes up.
               </p>
             )}
@@ -199,9 +296,10 @@ export function StudioView({
             <div
               role="tablist"
               aria-label="Retrieval mode"
+              onKeyDown={handleModeKeyDown}
               className="grid grid-cols-4 gap-1 rounded-xl border border-[#E6E6EC] bg-[#F1F1F5] p-1 dark:border-[#26262F] dark:bg-[#0A0A0C]"
             >
-              {(['composed', 'image', 'sketch', 'text'] as RetrievalMode[]).map((item) => {
+              {RETRIEVAL_MODES.map((item) => {
                 const active = mode === item;
                 return (
                   <button
@@ -226,21 +324,77 @@ export function StudioView({
           {/* Modification Instruction (first: say what should change, then pick the photo) */}
           {mode !== 'image' && (
             <div className="space-y-2 border-t border-[#EDEDF2] pt-5 dark:border-[#22222A]">
-              <label htmlFor="instruction-input" className="block text-xs font-medium text-[#4B4B57] dark:text-[#D4D4D8]">
-                {mode === 'composed'
-                  ? 'Modification Instruction'
-                  : mode === 'sketch'
-                    ? 'Refine with text (optional)'
-                    : 'Text Search Query'}
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="instruction-input" className="block text-xs font-medium text-[#4B4B57] dark:text-[#D4D4D8]">
+                  {mode === 'composed'
+                    ? 'Modification Instruction'
+                    : mode === 'sketch'
+                      ? 'Refine with text (optional)'
+                      : 'Text Search Query'}
+                </label>
+                {onImproveQuery && (
+                  <button
+                    type="button"
+                    onClick={() => void handleImproveQuery()}
+                    disabled={instruction.trim().length === 0 || isImproving}
+                    title="Rewrite your text with a free LLM helper. The ranking still comes from the retrieval engine."
+                    aria-label="Improve query with AI"
+                    aria-busy={isImproving}
+                    className="group inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#F2B705]/70 bg-gradient-to-r from-[#FFF3C4] via-[#FFFBEB] to-[#FFF3C4] px-2.5 py-1 text-[11px] font-semibold text-[#7A5B00] shadow-[0_8px_18px_-12px_rgba(217,155,0,0.95)] transition-all duration-150 hover:border-[#D99B00] hover:shadow-[0_10px_22px_-12px_rgba(217,155,0,0.95)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F2B705] active:translate-y-px disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none dark:border-[#F2B705]/40 dark:from-[#221C08] dark:via-[#17140A] dark:to-[#221C08] dark:text-[#FDE68A]"
+                  >
+                    <Sparkles
+                      className={`h-3.5 w-3.5 ${isImproving ? 'animate-pulse' : 'transition-transform duration-300 group-hover:scale-110 group-hover:rotate-12'}`}
+                      aria-hidden="true"
+                    />
+                    <span>{isImproving ? 'Improving…' : 'Improve query'}</span>
+                  </button>
+                )}
+              </div>
               <textarea
                 id="instruction-input"
                 rows={3}
                 value={instruction}
-                onChange={(e) => onChangeInstruction(e.target.value)}
+                onChange={(e) => {
+                  onChangeInstruction(e.target.value);
+                  if (improveUndo !== null) {
+                    setImproveUndo(null);
+                    setImprovedText(null);
+                    setImproveModel(null);
+                  }
+                  setImproveError(null);
+                }}
                 placeholder="Describe lighting, subject, mood, or material shift..."
-                className="field resize-none leading-relaxed"
+                aria-describedby={improveError ? 'improve-query-error' : undefined}
+                className={`field resize-none leading-relaxed transition-shadow ${
+                  improveApplied && !isImproving && !improveError
+                    ? 'ring-1 ring-[#F2B705]/60 dark:ring-[#F2B705]/40'
+                    : ''
+                }`}
               />
+              {improveError && (
+                <p
+                  id="improve-query-error"
+                  role="alert"
+                  className="rounded-lg border border-[#DC2626]/30 bg-[#FEF2F2] px-2.5 py-1.5 text-[11px] leading-relaxed text-[#991B1B] dark:border-[#DC2626]/40 dark:bg-[#1B1214] dark:text-[#FCA5A5]"
+                >
+                  {improveError}
+                </p>
+              )}
+              {improveApplied && !isImproving && !improveError && (
+                <div className="flex items-start justify-between gap-2 rounded-lg border border-[#F2B705]/45 bg-[#FFFBEB] px-2.5 py-1.5 text-[11px] leading-relaxed text-[#7A5B00] dark:border-[#F2B705]/25 dark:bg-[#1A1708] dark:text-[#FDE68A]">
+                  <span className="flex items-start gap-1.5">
+                    <Sparkles className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span>Rewritten by {improveModel}. Check the text, then press Retrieve Assets.</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleUndoImprove}
+                    className="shrink-0 font-semibold underline underline-offset-4 transition-colors hover:text-[#111114] hover:no-underline dark:hover:text-white"
+                  >
+                    Undo
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -249,10 +403,13 @@ export function StudioView({
             <div className="space-y-3 border-t border-[#EDEDF2] pt-5 dark:border-[#22222A]">
               <div className="flex items-center justify-between gap-2">
                 <span className="micro-label">Sketch Query</span>
-                {ref1 ? (
+                {ref1 && hasSketch ? (
                   <button
                     type="button"
-                    onClick={() => onChangeReference(0, null)}
+                    onClick={() => {
+                      onChangeReference(0, null);
+                      sketchRef.current?.resetSketch();
+                    }}
                     className="text-[11px] font-medium text-[#686875] underline underline-offset-4 transition-colors hover:text-[#111114] dark:text-[#9CA3AF] dark:hover:text-[#F4F4F6]"
                   >
                     Remove sketch
@@ -262,11 +419,11 @@ export function StudioView({
                 )}
               </div>
 
-              <SketchPad isBusy={isUploadingRef} onUseSketch={(file) => onUploadReference(file, 0)} />
+              <SketchPad ref={sketchRef} onInkChange={setHasSketch} />
 
               <p className="text-[11px] leading-relaxed text-[#686875] dark:text-[#9CA3AF]">
                 Draw a shape, silhouette or layout. Draw the colour you want too — it steers the palette. Add an
-                instruction below to refine the result.
+                instruction to refine the result. With no sketch, Retrieve Assets searches the text alone.
               </p>
             </div>
           )}
@@ -276,7 +433,7 @@ export function StudioView({
             <div className="space-y-3 border-t border-[#EDEDF2] pt-5 dark:border-[#22222A]">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-[#4B4B57] dark:text-[#D4D4D8]">
-                  Reference Frames ({referenceIds.length}/2)
+                  Reference Images ({referenceIds.length}/2)
                 </span>
                 <div className="flex items-center gap-3">
                   {referenceIds.length === 2 && results && results.fusionWeights.length === 2 && (
@@ -392,16 +549,10 @@ export function StudioView({
             </div>
           )}
 
-          {/* Primary Retrieve Action */}
-          <button
-            type="button"
-            disabled={!canSubmit || isLoading}
-            onClick={onRunRetrieve}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#F2B705] px-4 py-3 text-sm font-semibold text-[#0A0A0C] shadow-[0_12px_28px_-16px_rgba(242,183,5,0.95)] transition-all duration-150 hover:bg-[#E5AC04] hover:shadow-[0_16px_34px_-16px_rgba(242,183,5,0.95)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F2B705] active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none dark:hover:bg-[#FACC15]"
-          >
-            <Search className="h-4 w-4" aria-hidden="true" />
-            <span>{isLoading ? 'Retrieving...' : 'Retrieve Assets'}</span>
-          </button>
+          {/* Primary Retrieve Action (below lg: sticky bar). On lg the pinned panel footer is used. */}
+          <div className="sticky bottom-0 z-10 -mx-5 border-t border-[#EDEDF2] bg-white/95 px-5 py-3 backdrop-blur lg:hidden dark:border-[#22222A] dark:bg-[#131317]/95">
+            {retrieveButton}
+          </div>
 
           {/* Preset Queries */}
           <div className="space-y-2 border-t border-[#EDEDF2] pt-5 dark:border-[#22222A]">
@@ -430,7 +581,7 @@ export function StudioView({
             </div>
 
             <label className="flex cursor-pointer items-center justify-between text-xs text-[#4B4B57] dark:text-[#D4D4D8]">
-              <span>Exclude reference frames</span>
+              <span>Exclude reference images</span>
               <input
                 type="checkbox"
                 checked={excludeReferences}
@@ -506,6 +657,12 @@ export function StudioView({
             </div>
           </div>
           )}
+          </div>
+
+          {/* Pinned panel footer (lg and up): Retrieve never leaves the screen and never covers content. */}
+          <div className="hidden shrink-0 rounded-b-[14px] border-t border-[#EDEDF2] bg-white/95 px-5 py-3 backdrop-blur dark:border-[#22222A] dark:bg-[#131317]/95 lg:block">
+            {retrieveButton}
+          </div>
         </aside>
 
         {/* Right Ranked Contact Sheet */}
@@ -673,14 +830,21 @@ export function StudioView({
           )}
 
           {isLoading ? (
-            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
-              {[1, 2, 3, 4, 5, 6].map((n) => (
-                <div key={n} className="space-y-3">
-                  <div className="aspect-[4/3] animate-pulse rounded-xl bg-[#E9E9EF] dark:bg-[#18181D]" />
-                  <div className="h-4 w-2/3 animate-pulse rounded bg-[#E9E9EF] dark:bg-[#18181D]" />
-                  <div className="h-3 w-1/2 animate-pulse rounded bg-[#E9E9EF] dark:bg-[#18181D]" />
-                </div>
-              ))}
+            <div className="space-y-4" role="status" aria-live="polite">
+              {backend === 'huggingface' && (
+                <p className="rounded-xl border border-[#F2B705]/40 bg-[#FFFBEB] px-4 py-3 text-xs leading-relaxed text-[#7A5B00] dark:border-[#F2B705]/30 dark:bg-[#1A1708] dark:text-[#FDE68A]">
+                  The Hugging Face model may be waking up. The first search can take 1–2 minutes. Later searches are faster.
+                </p>
+              )}
+              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
+                {[1, 2, 3, 4, 5, 6].map((n) => (
+                  <div key={n} className="space-y-3">
+                    <div className="aspect-[4/3] animate-pulse rounded-xl bg-[#E9E9EF] dark:bg-[#18181D]" />
+                    <div className="h-4 w-2/3 animate-pulse rounded bg-[#E9E9EF] dark:bg-[#18181D]" />
+                    <div className="h-3 w-1/2 animate-pulse rounded bg-[#E9E9EF] dark:bg-[#18181D]" />
+                  </div>
+                ))}
+              </div>
             </div>
           ) : displayedMatches.length > 0 ? (
             <div
@@ -800,7 +964,7 @@ export function StudioView({
               <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-[#F1F1F5] text-[#8A8A96] dark:bg-[#1A1A20] dark:text-[#71717A]">
                 <Search className="h-5 w-5" aria-hidden="true" />
               </span>
-              <p className="mt-4 text-sm font-medium text-[#111114] dark:text-[#F4F4F6]">No matching plates found</p>
+              <p className="mt-4 text-sm font-medium text-[#111114] dark:text-[#F4F4F6]">No matching images found</p>
               <p className="mx-auto mt-1 max-w-sm text-xs text-[#686875] dark:text-[#9CA3AF]">
                 Adjust your subset whitelist or disable reference exclusion to expand candidate recall.
               </p>

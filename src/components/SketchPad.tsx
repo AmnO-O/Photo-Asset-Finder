@@ -1,10 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Trash2, Sparkles, Maximize2, Minimize2 } from 'lucide-react';
+import { Trash2, Maximize2, Minimize2 } from 'lucide-react';
+
+export interface SketchPadHandle {
+  /** PNG file of the drawing, or null when the canvas is blank. */
+  getSketchFile: () => Promise<File | null>;
+  /** Clear the drawing and reset the ink state. */
+  resetSketch: () => void;
+}
 
 interface SketchPadProps {
-  onUseSketch: (file: File) => void | Promise<void>;
-  isBusy: boolean;
+  onInkChange?: (hasInk: boolean) => void;
 }
 
 const CANVAS_W = 1200;
@@ -24,7 +30,10 @@ const INKS: Array<{ name: string; value: string }> = [
  * Strokes go into an off-screen master canvas. The visible canvas only shows a
  * copy, so expanding to the full-screen view never loses the drawing.
  */
-export function SketchPad({ onUseSketch, isBusy }: SketchPadProps) {
+export const SketchPad = forwardRef<SketchPadHandle, SketchPadProps>(function SketchPad(
+  { onInkChange },
+  ref
+) {
   const masterRef = useRef<HTMLCanvasElement | null>(null);
   const viewRef = useRef<HTMLCanvasElement | null>(null);
   const drawingRef = useRef(false);
@@ -144,15 +153,24 @@ export function SketchPad({ onUseSketch, isBusy }: SketchPadProps) {
     lastPointRef.current = null;
   }
 
-  async function handleUseSketch() {
-    if (!hasInk) return;
-    const master = getMaster();
-    const blob = await new Promise<Blob | null>((resolve) => master.toBlob(resolve, 'image/png'));
-    if (!blob) return;
-    const file = new File([blob], `sketch-${Date.now().toString(36)}.png`, { type: 'image/png' });
-    await onUseSketch(file);
-    setExpanded(false);
-  }
+  useEffect(() => {
+    onInkChange?.(hasInk);
+  }, [hasInk, onInkChange]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      getSketchFile: async () => {
+        if (!hasInk) return null;
+        const master = getMaster();
+        const blob = await new Promise<Blob | null>((resolve) => master.toBlob(resolve, 'image/png'));
+        if (!blob) return null;
+        return new File([blob], `sketch-${Date.now().toString(36)}.png`, { type: 'image/png' });
+      },
+      resetSketch: resetCanvas,
+    }),
+    [hasInk, getMaster, resetCanvas]
+  );
 
   const setView = useCallback(
     (node: HTMLCanvasElement | null) => {
@@ -224,18 +242,6 @@ export function SketchPad({ onUseSketch, isBusy }: SketchPadProps) {
     </div>
   );
 
-  const useButton = (
-    <button
-      type="button"
-      disabled={!hasInk || isBusy}
-      onClick={() => void handleUseSketch()}
-      className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#111114] px-3 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#26262F] disabled:cursor-not-allowed disabled:opacity-40 dark:bg-[#F4F4F6] dark:text-[#0A0A0C] dark:hover:bg-white"
-    >
-      <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-      <span>{isBusy ? 'Encoding sketch...' : 'Use sketch as reference'}</span>
-    </button>
-  );
-
   const canvasClassName = expanded
     ? 'block h-auto max-h-full w-auto max-w-full touch-none rounded-lg border border-[#DCDCE4] bg-white shadow-lg [cursor:crosshair] dark:border-[#2A2A33]'
     : 'aspect-[4/3] w-full touch-none rounded-lg border border-[#DCDCE4] bg-white shadow-inner [cursor:crosshair] dark:border-[#2A2A33]';
@@ -260,7 +266,11 @@ export function SketchPad({ onUseSketch, isBusy }: SketchPadProps) {
           {inkSwatches}
           {brushControls}
         </div>
-        {useButton}
+        <p className="text-[11px] leading-relaxed text-[#686875] dark:text-[#9CA3AF]">
+          {hasInk
+            ? 'Press Retrieve Assets to search with this sketch.'
+            : 'Draw something, or use the text box and press Retrieve Assets without a sketch.'}
+        </p>
       </div>
     );
   }
@@ -299,10 +309,12 @@ export function SketchPad({ onUseSketch, isBusy }: SketchPadProps) {
             {inkSwatches}
             {brushControls}
           </div>
-          {useButton}
+          <p className="text-[11px] leading-relaxed text-[#686875] dark:text-[#9CA3AF]">
+            Close this view, then press Retrieve Assets to search with the sketch.
+          </p>
         </div>
       </div>
     </div>,
     document.body
   );
-}
+});

@@ -68,12 +68,14 @@ Reports the engine state. The UI uses `pinpointData` to show or hide the EDA tab
   "engine": "typescript-cir-v1",
   "galleryCount": 18,
   "pinpointData": false,
-  "externalBridgeConfigured": false
+  "externalBridgeConfigured": false,
+  "llmConfigured": false
 }
 ```
 
 - `galleryCount` is the size of `CURATED_GALLERY` (10 curated images + 8 PinPoint samples).
 - `pinpointData` is true only when a licensed file exists in `data/pinpoint-dataset/`.
+- `llmConfigured` is true when `LLM_API_KEY` is set for the optional `Improve query` helper.
 
 ### GET /api/assets
 
@@ -85,14 +87,14 @@ Returns the 18 built-in curated assets.
 
 ### GET /api/hf-gallery
 
-Returns the list of the 1,000-image BGE-VL Space gallery: ids (PinPoint image
+Returns the list of the 2,000-image BGE-VL Space gallery: ids (PinPoint image
 signatures) and public Pinterest image URLs. Read from
 `hf-space/gallery/gallery.json`, cached in memory. No image files are served
 from the repo. The Gallery tab calls this only after the user opens the
 "BGE-VL Space gallery" view.
 
 ```json
-{ "source": "huggingface-space", "count": 1000, "images": [{ "id": "<signature>", "url": "https://i.pinimg.com/736x/aa/bb/cc/<signature>.jpg" }] }
+{ "source": "huggingface-space", "count": 2000, "images": [{ "id": "<signature>", "url": "https://i.pinimg.com/736x/aa/bb/cc/<signature>.jpg" }] }
 ```
 
 Errors: `404` when `gallery.json` is missing on the server.
@@ -217,14 +219,14 @@ Request body:
 }
 ```
 
-- `mode`: `composed`, `image`, `text` or `sketch`. `sketch` becomes `composed`
-  when an instruction is present, else `image`.
+- `mode`: `composed`, `image`, `text` or `sketch`. `sketch` with an instruction
+  becomes `composed`, and `sketch` without one becomes `image`.
 - `referenceIds` may name built-in assets, `customAssets`, or browser-uploaded
   `data:` assets. Assets without a photo (the generated plates) return `400`.
 - `topK` is clamped to 1-12.
 
 Response (`200`): a `RetrievalResponse` with `"source": "huggingface-space"`,
-`galleryCount` (read from the Space summary: 1,000 for the current built gallery),
+`galleryCount` (read from the Space summary: 2,000 for the current built gallery),
 `latencyMs` (includes network and Space wake-up),
 and one match per returned card. Each synthetic asset has id `hf:<signature>` and the
 remote image URL. Scores are the model's cosine similarity.
@@ -234,6 +236,40 @@ photo; `502` when the Space fails or times out (for example a Space that did
 not wake in time, or `ZeroGPU quota exceeded` when the Space runs with
 `USE_ZEROGPU=1`). The UI never falls back to the built-in engine when this
 endpoint fails.
+
+### POST /api/improve-query
+
+Optional helper for the Studio's **Improve query** button. It asks an LLM to
+rewrite a short instruction into one clearer sentence. It never changes the
+ranking: the search still runs on BGE-VL (HF Space) or the built-in engine.
+
+Request:
+
+```json
+{ "instruction": "foggy morning", "mode": "text" }
+```
+
+- `instruction`: 1-600 characters.
+- `mode`: `composed`, `image`, `sketch` or `text` (optional, default `text`).
+
+Response:
+
+```json
+{ "instruction": "A quiet street in thick morning fog, soft grey light and low contrast.", "model": "openai/gpt-oss-120b" }
+```
+
+Environment:
+
+| Variable | Default | Notes |
+|---|---|---|
+| `LLM_API_KEY` | (none) | Required. Free key from Groq (`https://console.groq.com/keys`) or OpenRouter |
+| `LLM_MODEL` | `openai/gpt-oss-120b` | Any chat model on the endpoint |
+| `LLM_API_URL` | `https://api.groq.com/openai/v1/chat/completions` | Any OpenAI-compatible chat completions URL |
+
+Errors: `400` for empty or too long text; `429` when the LLM free limit is
+reached or one IP sends more than 10 requests a minute; `502` when the LLM fails,
+returns an empty answer, or takes longer than 25 s; `503` when `LLM_API_KEY` is
+not set.
 
 ### POST /api/evaluate
 
@@ -283,7 +319,7 @@ code directly in the browser, so it gives the same numbers.
 ## 2. Space API (`hf-space/app.py`)
 
 The Hugging Face Space runs the fine-tuned `BAAI/BGE-VL-large` checkpoint and
-searches `gallery/index.faiss` with FAISS `IndexFlatIP` (1,000 images, 768-d).
+searches `gallery/index.faiss` with FAISS `IndexFlatIP` (2,000 images, 768-d).
 
 - `retrieve` (`api_name="retrieve"`): the Gradio UI entry point (example query
   or files picked in the browser).

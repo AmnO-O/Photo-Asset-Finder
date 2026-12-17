@@ -64,11 +64,11 @@ export function PipelineView({
             Offline Pooler Cache
           </h2>
           <p className="text-sm leading-relaxed text-[#686875] dark:text-[#9CA3AF]">
-            Encodes gallery frames once into pre-projection{' '}
+            Encodes gallery images once into pre-projection{' '}
             <code className="font-mono text-xs text-[#111114] dark:text-[#E4E4E7]">pooler_output</code> vectors. Fine-tuning the projection head only re-projects cached vectors on the fly.
           </p>
           <div className="border-t border-[#E0E0E7] pt-3 font-mono text-xs tabular-nums text-[#686875] dark:border-[#24242C] dark:text-[#A1A1AA]">
-            Cached plates: {gallery.length} · Pooler dim: {samplePlate?.poolerOutput.length ?? 64}
+            Cached images: {gallery.length} · Pooler dim: {samplePlate?.poolerOutput.length ?? 64}
           </div>
         </section>
 
@@ -78,7 +78,7 @@ export function PipelineView({
             Multi-Image Fusion &amp; Search
           </h2>
           <p className="text-sm leading-relaxed text-[#686875] dark:text-[#9CA3AF]">
-            Fuses 1–2 reference frames via mean pooling or text-guided scaled dot-product attention, normalizes image and text branches independently, and ranks via inner product.
+            Fuses 1–2 reference images via mean pooling or text-guided scaled dot-product attention, normalizes image and text branches independently, and ranks via inner product.
           </p>
           <div className="border-t border-[#E0E0E7] pt-3 font-mono text-xs tabular-nums text-[#686875] dark:border-[#24242C] dark:text-[#A1A1AA]">
             Projection dims: 64 → 32 · Sample: [{sampleProjected.map((v) => v.toFixed(2)).join(', ')}…]

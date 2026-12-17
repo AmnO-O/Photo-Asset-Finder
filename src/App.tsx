@@ -37,7 +37,15 @@ export function App() {
 
   const [referenceIds, setReferenceIds] = useState<string[]>(PRESET_QUERIES[0].referenceIds);
   const [instruction, setInstruction] = useState<string>(PRESET_QUERIES[0].instruction);
-  const [mode, setMode] = useState<RetrievalMode>(PRESET_QUERIES[0].mode);
+  const [mode, setMode] = useState<RetrievalMode>(() => {
+    try {
+      const saved = window.localStorage.getItem('paf-mode');
+      if (saved === 'composed' || saved === 'image' || saved === 'sketch' || saved === 'text') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return PRESET_QUERIES[0].mode;
+  });
   const [fusion, setFusion] = useState<FusionPolicy>(PRESET_QUERIES[0].fusion);
   const [excludeReferences, setExcludeReferences] = useState(true);
   const [enableRerank, setEnableRerank] = useState(true);
@@ -56,6 +64,14 @@ export function App() {
 
   const [inspectedAsset, setInspectedAsset] = useState<GalleryAsset | null>(null);
   const [inspectedMatch, setInspectedMatch] = useState<RankedMatch | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('paf-mode', mode);
+    } catch {
+      // ignore storage errors
+    }
+  }, [mode]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -81,7 +97,7 @@ export function App() {
       const activeBackend = overrides?.backendOverride ?? modelBackend;
 
       if (activeMode !== 'text' && activeRefs.length === 0) {
-        setError('Select at least one reference plate or switch to Text mode.');
+        setError('Select at least one reference image, or switch to Text mode.');
         return;
       }
       if (activeMode === 'text' && activeInstr.trim().length === 0) {
@@ -357,6 +373,20 @@ export function App() {
     });
   }
 
+  // Optional helper: rewrite the query text with a free LLM. Ranking stays with the retrieval engine.
+  async function improveQuery(text: string): Promise<{ instruction: string; model: string }> {
+    const res = await fetch('/api/improve-query', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ instruction: text, mode }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { instruction?: string; model?: string; error?: string };
+    if (!res.ok || !data.instruction) {
+      throw new Error(data.error || `Server responded with ${res.status}`);
+    }
+    return { instruction: data.instruction, model: data.model || 'LLM' };
+  }
+
   function handleToggleSubsetId(assetId: string) {
     setSubsetIds((prev) =>
       prev.includes(assetId) ? prev.filter((id) => id !== assetId) : [...prev, assetId]
@@ -429,7 +459,8 @@ export function App() {
             onToggleSubsetEnabled={setSubsetEnabled}
             onToggleSubsetId={handleToggleSubsetId}
             onApplyPreset={handleApplyPreset}
-            onRunRetrieve={() => void executeRetrieval()}
+            onRunRetrieve={(overrides) => void executeRetrieval(overrides)}
+            onImproveQuery={improveQuery}
             onInspectMatch={(match) => {
               setInspectedAsset(match.asset);
               setInspectedMatch(match);

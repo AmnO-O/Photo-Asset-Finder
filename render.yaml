@@ -8,3 +8,11 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22"
+      # Optional "Improve query" helper. Paste the key in the Render dashboard;
+      # without it the button shows a short setup message.
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_MODEL
+        value: openai/gpt-oss-120b
+      - key: LLM_API_URL
+        value: https://api.groq.com/openai/v1/chat/completions
