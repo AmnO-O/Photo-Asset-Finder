@@ -734,7 +734,7 @@ async function startServer() {
         images.push(image);
       }
 
-      const topK = Math.min(12, Math.max(1, Math.round(Number(body.topK) || 8)));
+      const topK = Math.min(50, Math.max(1, Math.round(Number(body.topK) || 20)));
       const t0 = performance.now();
       const refDataUrls = images.map((img) => `data:${img.mime};base64,${Buffer.from(img.bytes).toString('base64')}`);
       const html = await hfCallRetrieve(spaceUrl, refDataUrls, instruction, hfMode, topK);

@@ -107,7 +107,7 @@ export function App() {
             referenceIds: activeRefs,
             instruction: activeInstr,
             mode: activeMode,
-            topK: topKChoice === 'all' ? 8 : topKChoice,
+            topK: topKChoice === 'all' ? 50 : topKChoice,
             customAssets: activeCustom,
           }),
         });

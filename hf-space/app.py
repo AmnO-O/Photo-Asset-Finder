@@ -122,7 +122,7 @@ def run_query(ref_paths, instruction, mode, top_k, example=None):
         k = int(top_k)
     except (TypeError, ValueError):
         k = 8
-    k = max(1, min(12, k))
+    k = max(1, min(50, k))
 
     state = load()
     model, index = state["model"], state["index"]
@@ -268,7 +268,7 @@ with gr.Blocks(title="Photo Asset Finder - Composed Image Retrieval") as demo:
             )
             instruction = gr.Textbox(label="Text instruction", placeholder="e.g. Change this to deep navy", lines=2)
             mode = gr.Radio(["composed", "image", "text"], value="composed", label="Mode")
-            top_k = gr.Slider(1, 12, value=8, step=1, label="Top K")
+            top_k = gr.Slider(1, 50, value=20, step=1, label="Top K")
             button = gr.Button("Retrieve", variant="primary")
         with gr.Column(scale=6):
             output = gr.HTML("<p class='paf-summary'>Results appear here.</p>")

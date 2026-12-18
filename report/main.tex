@@ -156,7 +156,7 @@
 \toprule
 \textbf{Student ID} & \textbf{Full Name} & \textbf{Assigned Tasks} & \textbf{Completion} \\
 \midrule
-24125015 & Phạm Hữu Nam & \fillme{write the task list} & 100\% \\
+24125015 & Phạm Hữu Nam & System architecture, React/Express web app, BGE-VL training \& FAISS indexing, evaluation, and report & 100\% \\
 \bottomrule
 \end{tabularx}
 \caption{Work assignment and completion.}
@@ -182,10 +182,11 @@ start a query, show a clear score for each result, and keep every licensed data
 file out of the submitted archive.
 
 \paragraph{Scope.} The application searches images. It does not search video. The
-demo gallery has 18 images: 10 curated photographs and 8 PinPoint sample images.
-The retrieval engine is a deterministic TypeScript implementation that runs inside
-the Node server on the CPU, with no model download and no GPU. An optional bridge
-lets the same interface call the Python model pipeline.
+live web app queries a fine-tuned \inlinecode{BAAI/BGE-VL-large} model on
+Hugging Face Space backed by a FAISS index of 2,037 PinPoint images (37 sample
+images plus 2,000 diverse gallery images). A deterministic TypeScript engine
+(\inlinecode{src/core/retrieval.ts}) also runs inside the Node server over an
+18-image local sample gallery for unit tests and the five-query benchmark.
 
 % ============================================================================
 \section{System Architecture}
@@ -196,20 +197,21 @@ lets the same interface call the Python model pipeline.
 \toprule
 \textbf{Layer} & \textbf{Responsibility} \\
 \midrule
-Front end & React 19 and Vite 6. Three workspaces: Studio, Gallery, EDA (exploratory data analysis). \\
-Server & Express on Node. Serves the application and the \inlinecode{/api} endpoints. \\
-Retrieval core & \inlinecode{src/core/retrieval.ts}. Encodes the query, scores the gallery, reranks, and returns the top K. \\
-Evaluation & \inlinecode{src/core/evaluate.ts}. Runs the benchmark queries and computes the metrics. \\
-Data & \inlinecode{src/data/}. The curated gallery, the PinPoint sample, and the benchmark queries. \\
+Front end & React 19 and Vite 6. Five workspaces: Studio, EDA, Gallery, Benchmarks, and Pipeline. \\
+Server & Express on Node (\inlinecode{server.ts}). Serves the application, proxies Hugging Face Space and LLM query-rewrite calls, and exposes \inlinecode{/api} endpoints. \\
+Live inference & \inlinecode{hf-space/app.py}. Fine-tuned \inlinecode{BAAI/BGE-VL-large} with FAISS \inlinecode{IndexFlatIP} over 2,037 PinPoint vectors. \\
+Local core \& eval & \inlinecode{src/core/retrieval.ts} and \inlinecode{src/core/evaluate.ts}. Deterministic TypeScript retrieval and benchmark metrics over the 18-asset sample gallery. \\
+ML \& training & \inlinecode{ml/} and \inlinecode{training/}. PyTorch Stage 0 pooler cache, Stage 1 retriever, and training/evaluation scripts. \\
 \bottomrule
 \end{tabularx}
 \caption{Main parts of the system.}
 \end{table}
 
-The application has three layers. The browser sends one request object to
-\inlinecode{POST /api/retrieve}: the reference asset ids, the instruction, the mode, the fusion policy, the top K, and
-two switches for reranking. The server runs the pipeline and returns the ranked
-matches with the stage scores, the latency, and the gallery size.
+The application has three layers. In Studio, the browser sends one request to
+\inlinecode{POST /api/hf-retrieve} with the reference asset ids (or uploaded
+image), the instruction, the mode, and the top K. The Express server converts
+reference images to base64 data URLs and forwards the request to the Hugging
+Face Space, which returns the ranked matches, scores, and latency.
 
 \begin{figure}[h]
 \centering
@@ -219,9 +221,9 @@ matches with the stage scores, the latency, and the gallery size.
     arr/.style={-{Latex[length=2mm]}, thick}
 ]
 \node[box, fill=blue!6] (ui) {Studio UI\\mode, refs, text};
-\node[box, fill=gray!8, right=of ui] (api) {Express API\\\inlinecode{/api/retrieve}};
-\node[box, fill=green!7, right=of api] (pipe) {Retrieval core\\Stage 1 + Stage 2};
-\node[box, fill=orange!8, below=of pipe] (gal) {Gallery\\18 assets};
+\node[box, fill=gray!8, right=of ui] (api) {Express BFF\\\inlinecode{/api/hf-retrieve}};
+\node[box, fill=green!7, right=of api] (pipe) {HF Space\\BGE-VL + FAISS};
+\node[box, fill=orange!8, below=of pipe] (gal) {Gallery\\2,037 vectors};
 \node[box, fill=purple!7, below=of ui] (res) {Ranked cards\\score bar};
 \draw[arr] (ui) -- (api);
 \draw[arr] (api) -- (pipe);
@@ -233,11 +235,15 @@ matches with the stage scores, the latency, and the gallery size.
 \end{figure}
 
 {\raggedright
-\paragraph{Endpoints.} \inlinecode{GET /api/health} reports the engine name and the
-gallery size. \inlinecode{GET /api/assets} returns the gallery.
-\inlinecode{POST /api/retrieve} runs a query. \inlinecode{POST /api/evaluate} runs the
-benchmark suite. Two further endpoints read the licensed PinPoint rows from the local
-disk for the EDA workspace.\par}
+\paragraph{Endpoints.} \inlinecode{GET /api/health} reports server status and
+whether local PinPoint data is present. \inlinecode{GET /api/assets} and
+\inlinecode{GET /api/hf-gallery} return the 18-asset sample gallery and the
+2,037-image Space gallery metadata. \inlinecode{POST /api/hf-retrieve} queries
+the Hugging Face Space, and \inlinecode{POST /api/improve-query} optionally
+rewrites short instructions via an LLM. \inlinecode{POST /api/retrieve} and
+\inlinecode{POST /api/evaluate} serve the local TypeScript engine and the
+five-query benchmark, while \inlinecode{GET /api/pinpoint-assets} and
+\inlinecode{GET /api/pinpoint-eda} read local PinPoint rows for EDA.\par}
 
 % ============================================================================
 \section{Retrieval Core}
@@ -293,24 +299,25 @@ s=(1-\alpha)\,s_1+\alpha\,s_2 .
 The default is $\alpha=0.35$. Each card in the interface shows the final score as
 a bar and the terms that matched, so the user can see why an image ranked high.
 
-\paragraph{Model path.} The Python project in \inlinecode{ml/} contains the
-BGE-VL-large retriever, a pooler cache and the training code. The web server calls
-that pipeline only when the environment variable
-\inlinecode{EXTERNAL\_RETRIEVAL\_API\_URL} points to a running inference server.
-This path is off by default, and the results in this report come from the
-TypeScript engine.
+\paragraph{Model path.} The Python modules in \inlinecode{ml/} contain the
+\inlinecode{BAAI/BGE-VL-large} retriever, the Stage 0 pooler cache, and the
+training code. The live web application queries the fine-tuned
+\inlinecode{BGE-VL-large} checkpoint deployed on Hugging Face Space via
+\inlinecode{POST /api/hf-retrieve}, while the benchmark numbers in Section~7
+measure the deterministic TypeScript evaluator on the 18-asset sample gallery.
 
 % ============================================================================
 \section{User Interface}
 
-The application has one page and three workspaces.
+The application has one page and five workspaces: Studio, EDA, Gallery,
+Benchmarks, and Pipeline.
 
 \paragraph{Studio.} The query rail sits on the left and the results on the right.
 The rail has four mode tabs: Composed, Image, Sketch and Text. The user adds one
 or two references from the gallery or from a local file, writes the change, picks
-the fusion policy and the top K, and runs the search. Each result card shows a
-rank badge, the title and collection, a ground-truth pill on benchmark queries, a
-score bar, and the matched terms.
+the top K, and runs the search. Each result card shows a rank badge, the title
+and collection, a ground-truth pill on benchmark queries, a score bar, and the
+matched terms.
 
 \paragraph{Sketch.} The sketch pad is a first-class query input. The user draws on
 a canvas with four ink swatches, a brush-width slider from 2 to 18 pixels, and a
@@ -330,15 +337,18 @@ LLM (\texttt{openai/gpt-oss-120b} through the Groq free API). The LLM returns on
 clearer sentence, the text box shows it, and an Undo link restores the old text.
 The helper only changes words. It never sees or ranks images. The retrieval core
 of the live web app is the fine-tuned BGE-VL model on the Hugging Face Space,
-which searches a FAISS index of 2,000 PinPoint image vectors. The built-in
-TypeScript engine stays available for local use and for the five-query benchmark.
+which searches a FAISS index of 2,037 PinPoint image vectors (37 sample images
+plus 2,000 extra images). The built-in TypeScript engine stays available in
+\inlinecode{src/core/retrieval.ts} for unit tests and the five-query benchmark.
 
-\paragraph{Gallery and EDA.} The Gallery workspace browses the index with
-collection filters and a text filter. The EDA workspace reads the PinPoint rows
-server-side, shows one page of nine queries with their reference and positive
-images, filters by group, instruction length and reference count, and offers
-\emph{Random Query} and \emph{Test in Studio}. The pager shows the current page
-out of the full row count, here 849 pages.
+\paragraph{Gallery, EDA, Benchmarks, and Pipeline.} The Gallery workspace browses
+both the 18-asset local sample and the 2,037-image Space gallery with filters.
+The EDA workspace reads the PinPoint rows server-side, shows one page of nine
+queries with their reference and positive images, filters by group, instruction
+length and reference count, and offers \emph{Random Query} and \emph{Test in
+Studio}. The pager shows the current page out of the full row count, here 849
+pages. Benchmarks and Pipeline display the five-query evaluation table and an
+overview of the three-stage retrieval architecture.
 
 \fillme{Add two or three screenshots: Studio with a composed query, the sketch pad
 inline and expanded, and one EDA page. Put the files in \texttt{report/images/}
@@ -434,12 +444,12 @@ visual match alone cannot capture a change that is only stated in words.
     a rough drawing scores near a photo with a similar palette.
 \end{itemize}
 
-Future work has a clear order. First, index a larger gallery through the
-\inlinecode{EXTERNAL\_RETRIEVAL\_API\_URL} bridge and measure the same metrics on
-CIRR. Second, add the Stage 2 VLM reranker that is still empty in
-\inlinecode{ml/reranker.py}. Third, cache embeddings per asset instead of
-recomputing them per request, and store the licence of each image as a field so
-the interface can filter by reuse rights.
+Future work has a clear order. First, evaluate the fine-tuned
+\inlinecode{BGE-VL-large} checkpoint directly on the full CIRR and PinPoint
+validation splits and record those metrics alongside the five-query local
+benchmark. Second, implement a Stage~2 VLM reranker in \inlinecode{ml/} to
+re-score the top-$C$ FAISS candidates. Third, store image licence metadata in
+the Space index so the interface can filter results by reuse rights.
 
 % ============================================================================
 \section{Conclusion}
@@ -494,9 +504,8 @@ application.
 \toprule
 \textbf{Tool} & \textbf{What it did} & \textbf{What I checked} \\
 \midrule
-\fillme{Freebuff (Buffy coding agent)} & \fillme{UI components, sketch pad, retrieval scoring, EDA loader} & \fillme{ran the app, tested all four modes, read the diffs} \\
+Antigravity (AI coding assistant) & Refactored UI components, built the 2,037-image Kaggle FAISS index, cleaned dead code, and checked report consistency & Ran \texttt{npm run build}, \texttt{npm test}, \texttt{npm run lint}, and \texttt{pytest} \\
 \texttt{openai/gpt-oss-120b} (Groq free API) & At runtime only: the optional \emph{Improve query} button rewrites the query text. It never ranks images. & Checked that only the text changes; the ranked images come from BGE-VL. \\
-\fillme{add a tool if used} & \fillme{what it did} & \fillme{how you verified it} \\
 \bottomrule
 \end{tabularx}
 \caption{Use of generative AI tools.}
