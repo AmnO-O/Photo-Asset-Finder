@@ -182,11 +182,13 @@ start a query, show a clear score for each result, and keep every licensed data
 file out of the submitted archive.
 
 \paragraph{Scope.} The application searches images. It does not search video. The
-live web app queries a fine-tuned \inlinecode{BAAI/BGE-VL-large} model on
-Hugging Face Space backed by a FAISS index of 2,037 PinPoint images (37 sample
-images plus 2,000 diverse gallery images). A deterministic TypeScript engine
-(\inlinecode{src/core/retrieval.ts}) also runs inside the Node server over an
-18-image local sample gallery for unit tests and the five-query benchmark.
+live web app is deployed at \url{https://photo-asset-finder.onrender.com/} and
+queries a fine-tuned \inlinecode{BAAI/BGE-VL-large} model on Hugging Face Space
+(\url{https://huggingface.co/spaces/AmnO-O/photo-asset-finder}) backed by a
+FAISS index of 2,037 PinPoint images (37 sample images plus 2,000 diverse
+gallery images). A deterministic TypeScript engine (\inlinecode{src/core/retrieval.ts})
+also runs inside the Node server over an 18-image local sample gallery for unit
+tests and the five-query benchmark.
 
 % ============================================================================
 \section{System Architecture}

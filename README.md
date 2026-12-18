@@ -2,6 +2,8 @@
 
 Composed Image Retrieval (CIR) system built around a modular **Retrieve → Rerank → Score Fusion** pipeline.
 
+Live demo: https://photo-asset-finder.onrender.com/
+
 ## Project Structure
 
 ```text
