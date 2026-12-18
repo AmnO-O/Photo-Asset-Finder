@@ -1,16 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CURATED_GALLERY, EDA_BENCHMARK_QUERIES, PRESET_QUERIES } from './data/gallery';
-import { runRetrievalPipeline } from './core/retrieval';
 import { extractImageAssetFromFile } from './utils/imageFeatures';
 import type {
   BenchmarkQuery,
-  EngineBackend,
-  FusionPolicy,
   GalleryAsset,
   PresetQuery,
   RankedMatch,
   RetrievalMode,
-  RetrievalRequest,
   RetrievalResponse,
 } from './core/types';
 import { TopBar, type ActiveTab, type ThemeMode } from './components/TopBar';
@@ -46,15 +42,7 @@ export function App() {
     }
     return PRESET_QUERIES[0].mode;
   });
-  const [fusion, setFusion] = useState<FusionPolicy>(PRESET_QUERIES[0].fusion);
-  const [excludeReferences, setExcludeReferences] = useState(true);
-  const [enableRerank, setEnableRerank] = useState(true);
-  const [fusionAlpha, setFusionAlpha] = useState(0.35);
   const [topKChoice, setTopKChoice] = useState<5 | 10 | 20 | 'all'>('all');
-  const [subsetEnabled, setSubsetEnabled] = useState(false);
-  const [subsetIds, setSubsetIds] = useState<string[]>(['plate-01', 'plate-02', 'plate-04', 'plate-06']);
-  const [externalBackendUrl, setExternalBackendUrl] = useState('');
-  const [modelBackend, setModelBackend] = useState<EngineBackend>('huggingface');
   const [pinpointAvailable, setPinpointAvailable] = useState(false);
 
   const [results, setResults] = useState<RetrievalResponse | null>(null);
@@ -88,13 +76,11 @@ export function App() {
   }, [theme]);
 
   const executeRetrieval = useCallback(
-    async (overrides?: Partial<RetrievalRequest> & { galleryOverride?: GalleryAsset[]; customAssetsOverride?: GalleryAsset[]; backendOverride?: EngineBackend }) => {
+    async (overrides?: { mode?: RetrievalMode; referenceIds?: string[]; instruction?: string; customAssetsOverride?: GalleryAsset[] }) => {
       const activeMode = overrides?.mode ?? mode;
       const activeRefs = overrides?.referenceIds ?? referenceIds;
       const activeInstr = overrides?.instruction ?? instruction;
-      const activeGallery = overrides?.galleryOverride ?? gallery;
       const activeCustom = overrides?.customAssetsOverride ?? customAssets;
-      const activeBackend = overrides?.backendOverride ?? modelBackend;
 
       if (activeMode !== 'text' && activeRefs.length === 0) {
         setError('Select at least one reference image, or switch to Text mode.');
@@ -104,62 +90,25 @@ export function App() {
         setError('Enter a text query to search the gallery.');
         return;
       }
-      if (activeBackend === 'huggingface' && activeMode === 'composed' && activeInstr.trim().length === 0) {
+      if (activeMode === 'composed' && activeInstr.trim().length === 0) {
         setError('The Hugging Face model needs a text instruction in Composed mode. Use Image mode or add text.');
         return;
       }
-
-      const activeSubsetEnabled = overrides?.subsetIds !== undefined ? Boolean(overrides.subsetIds) : subsetEnabled;
-      const resolvedSubset =
-        overrides && 'subsetIds' in overrides
-          ? overrides.subsetIds
-          : activeSubsetEnabled
-            ? subsetIds
-            : undefined;
-
-      const requestPayload: RetrievalRequest = {
-        referenceIds: activeRefs,
-        instruction: activeInstr,
-        mode: activeMode,
-        fusion: overrides?.fusion ?? fusion,
-        topK: activeGallery.length,
-        excludeReferences: overrides?.excludeReferences ?? excludeReferences,
-        subsetIds: resolvedSubset,
-        enableRerank: overrides?.enableRerank ?? enableRerank,
-        fusionAlpha: overrides?.fusionAlpha ?? fusionAlpha,
-      };
 
       setIsLoading(true);
       setError(null);
 
       try {
-        if (activeBackend === 'huggingface') {
-          // Fine-tuned BGE-VL behind the Hugging Face Space. No local fallback on error.
-          const res = await fetch('/api/hf-retrieve', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              referenceIds: activeRefs,
-              instruction: activeInstr,
-              mode: activeMode,
-              topK: topKChoice === 'all' ? 8 : topKChoice,
-              customAssets: activeCustom,
-            }),
-          });
-          const data = await res.json();
-          if (!res.ok) {
-            throw new Error(data.error || `Server responded with ${res.status}`);
-          }
-          setResults(data as RetrievalResponse);
-          return;
-        }
-        const res = await fetch('/api/retrieve', {
+        // Fine-tuned BGE-VL behind the Hugging Face Space. No local fallback on error.
+        const res = await fetch('/api/hf-retrieve', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            request: requestPayload,
+            referenceIds: activeRefs,
+            instruction: activeInstr,
+            mode: activeMode,
+            topK: topKChoice === 'all' ? 8 : topKChoice,
             customAssets: activeCustom,
-            externalBackendUrl: externalBackendUrl || undefined,
           }),
         });
         const data = await res.json();
@@ -168,35 +117,13 @@ export function App() {
         }
         setResults(data as RetrievalResponse);
       } catch (err) {
-        if (activeBackend === 'huggingface') {
-          setResults(null);
-          setError(err instanceof Error ? err.message : 'Hugging Face model error');
-        } else if (externalBackendUrl) {
-          setError(err instanceof Error ? err.message : 'External inference error');
-        } else {
-          const localRes = runRetrievalPipeline(activeGallery, requestPayload);
-          setResults(localRes);
-        }
+        setResults(null);
+        setError(err instanceof Error ? err.message : 'Hugging Face model error');
       } finally {
         setIsLoading(false);
       }
     },
-    [
-      mode,
-      referenceIds,
-      instruction,
-      fusion,
-      gallery,
-      excludeReferences,
-      subsetEnabled,
-      subsetIds,
-      enableRerank,
-      fusionAlpha,
-      customAssets,
-      externalBackendUrl,
-      modelBackend,
-      topKChoice,
-    ]
+    [mode, referenceIds, instruction, customAssets, topKChoice]
   );
 
   // Hide the PinPoint EDA panel when the licensed dataset is not on the server.
@@ -257,7 +184,6 @@ export function App() {
     try {
       const newAsset = await extractImageAssetFromFile(file);
       const nextCustom = [...customAssets, newAsset];
-      const nextGallery = [...CURATED_GALLERY, ...nextCustom];
       setCustomAssets(nextCustom);
 
       const resolvedSlot: 0 | 1 =
@@ -270,7 +196,6 @@ export function App() {
       await executeRetrieval({
         referenceIds: nextRefs,
         mode: nextMode,
-        galleryOverride: nextGallery,
         customAssetsOverride: nextCustom,
       });
     } catch (err) {
@@ -282,17 +207,13 @@ export function App() {
 
   function handleApplyPreset(preset: PresetQuery) {
     setActiveBenchmark(null);
-    setSubsetEnabled(false);
     setReferenceIds(preset.referenceIds);
     setInstruction(preset.instruction);
     setMode(preset.mode);
-    setFusion(preset.fusion);
     void executeRetrieval({
       referenceIds: preset.referenceIds,
       instruction: preset.instruction,
       mode: preset.mode,
-      fusion: preset.fusion,
-      subsetIds: undefined,
     });
   }
 
@@ -316,7 +237,7 @@ export function App() {
   }, []);
 
   const handleTestPinpointQuery = useCallback(
-    (query: BenchmarkQuery, assets: GalleryAsset[], useSubset: boolean) => {
+    (query: BenchmarkQuery, assets: GalleryAsset[]) => {
       const mergedCustom = [...customAssets];
       const seen = new Set([...CURATED_GALLERY, ...mergedCustom].map((a) => a.id));
       for (const asset of assets) {
@@ -327,49 +248,34 @@ export function App() {
       setCustomAssets(mergedCustom);
 
       const nextRefs = query.referenceIds.slice(0, 2);
-      const nextSubset = useSubset && query.subsetIds && query.subsetIds.length > 0 ? query.subsetIds : undefined;
       setActiveBenchmark(query);
       setReferenceIds(nextRefs);
       setInstruction(query.instruction);
       setMode('composed');
       setTopKChoice(10);
-      setSubsetEnabled(Boolean(nextSubset));
-      if (nextSubset) {
-        setSubsetIds(nextSubset);
-      }
       setActiveTab('studio');
       void executeRetrieval({
         referenceIds: nextRefs,
         instruction: query.instruction,
         mode: 'composed',
-        fusion,
-        subsetIds: nextSubset,
-        galleryOverride: [...CURATED_GALLERY, ...mergedCustom],
         customAssetsOverride: mergedCustom,
       });
     },
-    [customAssets, fusion, executeRetrieval]
+    [customAssets, executeRetrieval]
   );
 
-  function handleTestBenchmarkInStudio(query: BenchmarkQuery, useSubset = false) {
+  function handleTestBenchmarkInStudio(query: BenchmarkQuery) {
     const nextRefs = query.referenceIds.slice(0, 2);
-    const nextSubset = useSubset && query.subsetIds && query.subsetIds.length > 0 ? query.subsetIds : undefined;
     setActiveBenchmark(query);
     setReferenceIds(nextRefs);
     setInstruction(query.instruction);
     setMode('composed');
     setTopKChoice(10);
-    setSubsetEnabled(Boolean(nextSubset));
-    if (nextSubset) {
-      setSubsetIds(nextSubset);
-    }
     setActiveTab('studio');
     void executeRetrieval({
       referenceIds: nextRefs,
       instruction: query.instruction,
       mode: 'composed',
-      fusion,
-      subsetIds: nextSubset,
     });
   }
 
@@ -385,12 +291,6 @@ export function App() {
       throw new Error(data.error || `Server responded with ${res.status}`);
     }
     return { instruction: data.instruction, model: data.model || 'LLM' };
-  }
-
-  function handleToggleSubsetId(assetId: string) {
-    setSubsetIds((prev) =>
-      prev.includes(assetId) ? prev.filter((id) => id !== assetId) : [...prev, assetId]
-    );
   }
 
   function handleAddAssets(added: GalleryAsset[]) {
@@ -426,12 +326,6 @@ export function App() {
             referenceIds={referenceIds}
             instruction={instruction}
             mode={mode}
-            fusion={fusion}
-            excludeReferences={excludeReferences}
-            enableRerank={enableRerank}
-            fusionAlpha={fusionAlpha}
-            subsetEnabled={subsetEnabled}
-            subsetIds={subsetIds}
             results={results}
             isLoading={isLoading}
             isUploadingRef={isUploadingRef}
@@ -440,24 +334,6 @@ export function App() {
             onUploadReference={handleUploadReference}
             onChangeInstruction={setInstruction}
             onChangeMode={setMode}
-            onChangeFusion={(pol) => {
-              setFusion(pol);
-              void executeRetrieval({ fusion: pol });
-            }}
-            onToggleExcludeRefs={(val) => {
-              setExcludeReferences(val);
-              void executeRetrieval({ excludeReferences: val });
-            }}
-            onToggleRerank={(val) => {
-              setEnableRerank(val);
-              void executeRetrieval({ enableRerank: val });
-            }}
-            onChangeAlpha={(val) => {
-              setFusionAlpha(val);
-              void executeRetrieval({ fusionAlpha: val });
-            }}
-            onToggleSubsetEnabled={setSubsetEnabled}
-            onToggleSubsetId={handleToggleSubsetId}
             onApplyPreset={handleApplyPreset}
             onRunRetrieve={(overrides) => void executeRetrieval(overrides)}
             onImproveQuery={improveQuery}
@@ -469,12 +345,6 @@ export function App() {
             onClearBenchmark={() => setActiveBenchmark(null)}
             topKChoice={topKChoice}
             onChangeTopKChoice={setTopKChoice}
-            backend={modelBackend}
-            onChangeBackend={(next) => {
-              if (next === modelBackend) return;
-              setModelBackend(next);
-              void executeRetrieval({ backendOverride: next });
-            }}
           />
         )}
 
@@ -508,7 +378,7 @@ export function App() {
           <BenchmarksView
             gallery={gallery}
             queries={edaQueries}
-            onTestInStudio={(q) => handleTestBenchmarkInStudio(q, false)}
+            onTestInStudio={(q) => handleTestBenchmarkInStudio(q)}
             onInspectAsset={(asset) => {
               setInspectedAsset(asset);
               setInspectedMatch(null);
@@ -517,11 +387,7 @@ export function App() {
         )}
 
         {activeTab === 'pipeline' && (
-          <PipelineView
-            gallery={gallery}
-            externalBackendUrl={externalBackendUrl}
-            onSaveExternalBackendUrl={setExternalBackendUrl}
-          />
+          <PipelineView gallery={gallery} />
         )}
       </main>
 

@@ -1,5 +1,4 @@
 export type RetrievalMode = 'composed' | 'image' | 'text' | 'sketch';
-export type EngineBackend = 'builtin' | 'huggingface';
 export type FusionPolicy = 'mean' | 'attention';
 export type AssetKind = 'photo' | 'plate';
 

@@ -6,25 +6,31 @@ Composed Image Retrieval (CIR) system built around a modular **Retrieve → Rera
 
 ```text
 Photo-Asset-Finder/
-├── ml/                        # Shared core for training & inference
+├── server.ts                  # Express BFF + Vite dev/static server
+├── src/                       # React 19 + Tailwind v4 web UI & TS fallback engine
+│   ├── components/            # StudioView, GalleryView, EdaView, BenchmarksView, PipelineView
+│   ├── core/                  # retrieval.ts, evaluate.ts, eda.ts, types.ts
+│   └── data/                  # Curated sample gallery & benchmark queries
+├── hf-space/                  # Hugging Face Space inference service (Gradio + FAISS)
+│   ├── app.py                 # BGE-VL-large + FAISS IndexFlatIP server
+│   ├── build_index.py         # Build gallery/index.faiss & gallery/gallery.json
+│   └── gallery/               # Indexed gallery metadata & FAISS vectors
+├── ml/                        # Shared PyTorch core for training & inference
 │   ├── config.py              # ModelConfig, IndexerConfig, TrainStage1Config, PipelineConfig
 │   ├── indexer.py             # Stage 0: PoolerCache [N, 1024] & on-the-fly visual_projection
 │   ├── retriever.py           # Stage 1: BGERetriever, MultiImageFusion, VectorSearch
-│   ├── reranker.py            # Stage 2: (planned) VLM Reranker
 │   └── pipeline.py            # End-to-end Stage 0 + Stage 1 retrieval orchestration
 ├── training/                  # Training & evaluation scripts
-│   ├── datasets/              # CIRR & PinPoint (eval-only) dataloaders
+│   ├── datasets/              # CIRR & PinPoint dataloaders
 │   ├── train_stage1.py        # Stage 1 trainer (InfoNCE + Hard Negatives, Warmup+Cosine, AMP)
-│   ├── train_stage2.py        # Stage 2 trainer (planned)
+│   ├── train_stage2.py        # Stage 2 trainer
 │   ├── evaluate.py            # Recall@K, mAP@K, Hit@K, SubsetRecall@K
 │   └── requirements-train.txt
 ├── notebooks/                 # Kaggle training notebooks
 │   └── kaggle_stage0_stage1.ipynb
-├── tests/                     # Unit tests
-│   └── test_stage0_stage1.py
-├── backend/                   # FastAPI server (planned)
-├── frontend/                  # Web UI (planned)
-└── checkpoints/               # Saved weights & caches (gitignored)
+├── pinpoint-data/             # PinPoint sample dataset & gallery signatures
+└── tests/                     # Unit tests
+    └── test_stage0_stage1.py
 ```
 
 ## Pipeline Architecture (Stage 0 & Stage 1)
