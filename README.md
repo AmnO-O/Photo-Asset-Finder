@@ -69,6 +69,8 @@ flowchart LR
 ```bash
 pip install -r training/requirements-train.txt
 python -m pytest -v tests/test_stage0_stage1.py
+
+npm test        # TypeScript retrieval & evaluation unit tests
 ```
 
 ### Train & Evaluate on Kaggle
@@ -89,10 +91,8 @@ npm start        # serves dist/ on http://localhost:3000 (works on Windows, macO
 - `PORT` and `HOST` come from the environment (default `0.0.0.0:3000`).
 - `Dockerfile` builds the same app in a container.
 - `render.yaml` deploys it on Render's free web service: push the repo, then choose **New → Blueprint** on Render.
-- The Studio's engine switch (`Built-in engine` / `BGE-VL · HF Space`) calls the
-  Hugging Face Space through `/api/hf-retrieve`. Set `HF_SPACE_URL` to use another
-  Space; the default is `https://amno-o-photo-asset-finder.hf.space`.
-- The Studio has an optional **Improve query** button. It sends the text box to an LLM that rewrites it into a clearer sentence. It only changes the text; the ranking still comes from BGE-VL (HF Space) or the built-in engine. It needs `LLM_API_KEY` (free key from Groq: `https://console.groq.com/keys`). Locally, copy `.env.example` to `.env` and paste the key there (the server reads `.env` on start; the file is ignored by git). On Render, add it in the Environment tab. Defaults: `LLM_MODEL=openai/gpt-oss-120b` and `LLM_API_URL=https://api.groq.com/openai/v1/chat/completions`. Any OpenAI-compatible endpoint works. Without the key, the button shows a short setup message.
+- The Studio sends retrieval queries to the Hugging Face Space through `/api/hf-retrieve`. Set `HF_SPACE_URL` to use another Space; the default is `https://amno-o-photo-asset-finder.hf.space`.
+- The Studio has an optional **Improve query** button. It sends the text box to an LLM that rewrites it into a clearer sentence. It only changes the text; the ranking still comes from BGE-VL on Hugging Face Space. It needs `LLM_API_KEY` (free key from Groq: `https://console.groq.com/keys`). Locally, copy `.env.example` to `.env` and paste the key there (the server reads `.env` on start; the file is ignored by git). On Render, add it in the Environment tab. Defaults: `LLM_MODEL=openai/gpt-oss-120b` and `LLM_API_URL=https://api.groq.com/openai/v1/chat/completions`. Any OpenAI-compatible endpoint works. Without the key, the button shows a short setup message.
 - The PinPoint EDA tab appears only when a file exists in `data/pinpoint-dataset/`. On a public host that folder is absent, so the tab stays hidden and the licensed data stays private.
 
 ## API Contract
