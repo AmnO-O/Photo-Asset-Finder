@@ -238,7 +238,7 @@ export const EDA_BENCHMARK_QUERIES: BenchmarkQuery[] = [
 export const PRESET_QUERIES: PresetQuery[] = [
   {
     id: 'preset-coast',
-    label: 'Coastal Mist Shift',
+    label: 'Misty coast',
     referenceIds: ['plate-01'],
     instruction: 'cool overcast coastal mist and volcanic sea stack in water',
     mode: 'composed',
@@ -246,7 +246,7 @@ export const PRESET_QUERIES: PresetQuery[] = [
   },
   {
     id: 'preset-dunes',
-    label: 'Golden Hour Dunes',
+    label: 'Golden hour dunes',
     referenceIds: ['plate-03'],
     instruction: 'warm golden hour sand dunes with deep shadow ridge',
     mode: 'composed',
@@ -254,7 +254,7 @@ export const PRESET_QUERIES: PresetQuery[] = [
   },
   {
     id: 'preset-night',
-    label: 'Nocturnal Neon Street',
+    label: 'Neon street at night',
     referenceIds: ['plate-04'],
     instruction: 'tokyo wet pavement neon reflections at night',
     mode: 'composed',
@@ -262,11 +262,12 @@ export const PRESET_QUERIES: PresetQuery[] = [
   },
   {
     id: 'preset-botanical',
-    label: 'Greenhouse Canopy (Text)',
+    label: 'Greenhouse ferns',
     referenceIds: [],
     instruction: 'botanical greenhouse ferns under bright humid skylight',
     mode: 'text',
     fusion: 'mean',
   },
-  ...PINPOINT_PRESET_QUERIES,
+  // The PinPoint presets reword one request, so one of them is enough here.
+  { ...PINPOINT_PRESET_QUERIES[0], label: 'Same dress in navy' },
 ];

@@ -10,8 +10,8 @@ Live demo: https://photo-asset-finder.onrender.com/
 Photo-Asset-Finder/
 ├── server.ts                  # Express BFF + Vite dev/static server
 ├── src/                       # React 19 + Tailwind v4 web UI & TS fallback engine
-│   ├── components/            # StudioView, GalleryView, EdaView, BenchmarksView, PipelineView
-│   ├── core/                  # retrieval.ts, evaluate.ts, eda.ts, types.ts
+│   ├── components/            # SearchView, BrowseView, EdaView, BenchmarksView, PipelineView, dialogs
+│   ├── core/                  # retrieval.ts, evaluate.ts, eda.ts, references.ts, searchUrl.ts, types.ts
 │   └── data/                  # Curated sample gallery & benchmark queries
 ├── hf-space/                  # Hugging Face Space inference service (Gradio + FAISS)
 │   ├── app.py                 # BGE-VL-large + FAISS IndexFlatIP server
@@ -91,9 +91,11 @@ npm start        # serves dist/ on http://localhost:3000 (works on Windows, macO
 - `PORT` and `HOST` come from the environment (default `0.0.0.0:3000`).
 - `Dockerfile` builds the same app in a container.
 - `render.yaml` deploys it on Render's free web service: push the repo, then choose **New → Blueprint** on Render.
-- The Studio sends retrieval queries to the Hugging Face Space through `/api/hf-retrieve`. Set `HF_SPACE_URL` to use another Space; the default is `https://amno-o-photo-asset-finder.hf.space`.
-- The Studio has an optional **Improve query** button. It sends the text box to an LLM that rewrites it into a clearer sentence. It only changes the text; the ranking still comes from BGE-VL on Hugging Face Space. It needs `LLM_API_KEY` (free key from Groq: `https://console.groq.com/keys`). Locally, copy `.env.example` to `.env` and paste the key there (the server reads `.env` on start; the file is ignored by git). On Render, add it in the Environment tab. Defaults: `LLM_MODEL=openai/gpt-oss-120b` and `LLM_API_URL=https://api.groq.com/openai/v1/chat/completions`. Any OpenAI-compatible endpoint works. Without the key, the button shows a short setup message.
-- The PinPoint EDA tab appears only when a file exists in `data/pinpoint-dataset/`. On a public host that folder is absent, so the tab stays hidden and the licensed data stays private.
+- **Search** takes a photo, a sketch, text, or a mix, and works out the query mode from that. The search is kept in the URL (`?q=...&photo=...`), so Back, refresh and sharing work. Uploads and sketches stay in the browser tab and are never written to the link.
+- Uploaded photos are references only. Results always come from the 2,037 images in the Space gallery, which **Browse** shows.
+- The Search page sends retrieval queries to the Hugging Face Space through `/api/hf-retrieve`. Set `HF_SPACE_URL` to use another Space; the default is `https://amno-o-photo-asset-finder.hf.space`.
+- The Search page has an optional **Improve text** button. It sends the text box to an LLM that rewrites it into a clearer sentence. It only changes the text; the ranking still comes from BGE-VL on Hugging Face Space. It needs `LLM_API_KEY` (free key from Groq: `https://console.groq.com/keys`). Locally, copy `.env.example` to `.env` and paste the key there (the server reads `.env` on start; the file is ignored by git). On Render, add it in the Environment tab. Defaults: `LLM_MODEL=openai/gpt-oss-120b` and `LLM_API_URL=https://api.groq.com/openai/v1/chat/completions`. Any OpenAI-compatible endpoint works. Without the key, the button shows a short setup message.
+- The **Research → Dataset** page (PinPoint EDA) appears only when a file exists in `data/pinpoint-dataset/`. On a public host that folder is absent, so the page stays hidden and the licensed data stays private.
 
 ## API Contract
 

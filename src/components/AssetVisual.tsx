@@ -6,6 +6,8 @@ interface AssetVisualProps {
   asset: GalleryAsset;
   className?: string;
   priority?: boolean;
+  /** 'contain' shows the whole photo, 'cover' fills the box. */
+  fit?: 'cover' | 'contain';
 }
 
 function StudyPlateSvg({ variant, title }: { variant: NonNullable<GalleryAsset['plateVariant']>; title: string }) {
@@ -155,7 +157,7 @@ function pinUrlForSignature(signature: string): string | null {
   return `https://i.pinimg.com/736x/${clean.slice(0, 2)}/${clean.slice(2, 4)}/${clean.slice(4, 6)}/${clean}.jpg`;
 }
 
-export function AssetVisual({ asset, className = '', priority = false }: AssetVisualProps) {
+export function AssetVisual({ asset, className = '', priority = false, fit = 'cover' }: AssetVisualProps) {
   const [imgFailed, setImgFailed] = useState(false);
   const [useMirror, setUseMirror] = useState(false);
 
@@ -175,7 +177,7 @@ export function AssetVisual({ asset, className = '', priority = false }: AssetVi
       <div
         className={`flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#ECECF0] to-[#E2E2E8] p-4 text-center dark:from-[#16161B] dark:to-[#0D0D10] ${className}`}
       >
-        <ImageOff className="h-5 w-5 text-[#686875] dark:text-[#71717A]" aria-hidden="true" />
+        <ImageOff className="h-5 w-5 text-[#686875] dark:text-[#9CA3AF]" aria-hidden="true" />
         <span className="text-xs font-medium text-[#4B4B57] dark:text-[#A1A1AA]">{asset.title}</span>
       </div>
     );
@@ -196,7 +198,12 @@ export function AssetVisual({ asset, className = '', priority = false }: AssetVi
             setImgFailed(true);
           }
         }}
-        className="h-full w-full scale-[1.02] object-cover transition-transform duration-200 ease-out group-hover:scale-[1.04]"
+        draggable={false}
+        className={
+          fit === 'contain'
+            ? 'h-full w-full object-contain'
+            : 'h-full w-full scale-[1.02] object-cover transition-transform duration-200 ease-out group-hover:scale-[1.04]'
+        }
       />
     </div>
   );

@@ -391,7 +391,7 @@ export function EdaView({ gallery, onImportPinpointData, onTestQueryInStudio, on
           </h1>
           <p className="mt-0.5 max-w-3xl text-[11px] text-[#686875] dark:text-[#9CA3AF]">
             Browse the licensed PinPoint slice straight from <span className="font-mono">data/</span>, page through
-            annotated queries, jump to a random one, and launch any query into Studio.
+            annotated queries, jump to a random one, and try any query in Search.
           </p>
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] text-[#9A6700] dark:text-[#F2B705]">
             {data && (
@@ -483,7 +483,7 @@ export function EdaView({ gallery, onImportPinpointData, onTestQueryInStudio, on
               / {(data?.datasetTotal ?? 0).toLocaleString()}
             </span>
           </p>
-          <p className="font-mono text-[10px] tabular-nums leading-tight text-[#7A7A88] dark:text-[#71717A]">
+          <p className="font-mono text-[10px] tabular-nums leading-tight text-[#686875] dark:text-[#9CA3AF]">
             {summary ? `${summary.singleRefCount} 1-Ref · ${summary.multiRefCount} 2-Ref` : 'Loading slice…'}
           </p>
         </div>
@@ -492,7 +492,7 @@ export function EdaView({ gallery, onImportPinpointData, onTestQueryInStudio, on
           <p className="font-mono text-base font-semibold tabular-nums leading-tight text-[#111114] dark:text-[#F4F4F6]">
             {pool.length.toLocaleString()}
           </p>
-          <p className="text-[10px] leading-tight text-[#7A7A88] dark:text-[#71717A]">
+          <p className="text-[10px] leading-tight text-[#686875] dark:text-[#9CA3AF]">
             {pageAssets.length} dataset images + {gallery.length} gallery
           </p>
         </div>
@@ -502,7 +502,7 @@ export function EdaView({ gallery, onImportPinpointData, onTestQueryInStudio, on
             {summary ? summary.avgInstructionWords.toFixed(1) : '–'}{' '}
             <span className="text-sm font-normal text-[#686875] dark:text-[#9CA3AF]">words</span>
           </p>
-          <p className="font-mono text-[10px] tabular-nums leading-tight text-[#7A7A88] dark:text-[#71717A]">
+          <p className="font-mono text-[10px] tabular-nums leading-tight text-[#686875] dark:text-[#9CA3AF]">
             {summary ? summary.wordBuckets.map((bucket) => `${bucket.count} ${bucket.label.split(' ')[0]}`).join(' · ') : '—'}
           </p>
         </div>
@@ -511,7 +511,7 @@ export function EdaView({ gallery, onImportPinpointData, onTestQueryInStudio, on
           <p className="font-mono text-base font-semibold tabular-nums leading-tight text-[#111114] dark:text-[#F4F4F6]">
             {(sliceHitAt1 * 100).toFixed(1)}%
           </p>
-          <p className="text-[10px] leading-tight text-[#7A7A88] dark:text-[#71717A]">Composed attention · α 0.35</p>
+          <p className="text-[10px] leading-tight text-[#686875] dark:text-[#9CA3AF]">Composed attention · α 0.35</p>
         </div>
       </div>
 
@@ -556,7 +556,7 @@ export function EdaView({ gallery, onImportPinpointData, onTestQueryInStudio, on
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative w-60">
               <Search
-                className="pointer-events-none absolute top-2.5 left-2.5 h-3.5 w-3.5 text-[#7A7A88]"
+                className="pointer-events-none absolute top-2.5 left-2.5 h-3.5 w-3.5 text-[#686875]"
                 aria-hidden="true"
               />
               <label htmlFor="eda-query-search" className="sr-only">
@@ -568,7 +568,7 @@ export function EdaView({ gallery, onImportPinpointData, onTestQueryInStudio, on
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 placeholder="Search ID, instruction, group…"
-                className="w-full rounded-md border border-[#D4D4DC] bg-[#F6F6F8] py-1.5 pr-3 pl-8 text-xs text-[#111114] transition-colors placeholder:text-[#7A7A88] focus:border-[#D99B00] focus:outline-none dark:border-[#2A2A33] dark:bg-[#0A0A0C] dark:text-[#F4F4F6] dark:placeholder:text-[#71717A] dark:focus:border-[#F2B705]"
+                className="w-full rounded-md border border-[#D4D4DC] bg-[#F6F6F8] py-1.5 pr-3 pl-8 text-xs text-[#111114] transition-colors placeholder:text-[#686875] focus:border-[#D99B00] focus:outline-none dark:border-[#2A2A33] dark:bg-[#0A0A0C] dark:text-[#F4F4F6] dark:placeholder:text-[#71717A] dark:focus:border-[#F2B705]"
               />
             </div>
 
@@ -636,7 +636,7 @@ export function EdaView({ gallery, onImportPinpointData, onTestQueryInStudio, on
       </section>
 
       {/* Master-detail split: both panes scroll on their own, divider is draggable */}
-      <div ref={splitRef} className="flex flex-col gap-4 lg:h-[calc(100vh-200px)] lg:min-h-[600px] lg:flex-row lg:gap-0">
+      <div ref={splitRef} className="flex flex-col gap-4 lg:h-[calc(100vh-250px)] lg:min-h-[600px] lg:flex-row lg:gap-0">
         {/* Query stream with pagination */}
         <section
           aria-label="Filtered query stream"
@@ -776,7 +776,7 @@ export function EdaView({ gallery, onImportPinpointData, onTestQueryInStudio, on
                 ) : (
                   <>
                     <span className="font-semibold">{pageNumber}</span>
-                    <span className="text-[#9CA3AF] dark:text-[#71717A]">/ {pageCount}</span>
+                    <span className="text-[#9CA3AF] dark:text-[#9CA3AF]">/ {pageCount}</span>
                   </>
                 )}
               </span>
@@ -871,7 +871,7 @@ export function EdaView({ gallery, onImportPinpointData, onTestQueryInStudio, on
                       onClick={() => onTestQueryInStudio(activeQuery, pageAssets, testWithSubset)}
                       className="group inline-flex items-center gap-1.5 rounded-md bg-[#F2B705] px-4 py-2 text-xs font-semibold whitespace-nowrap text-[#0A0A0C] transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#E5AC04] hover:shadow-md dark:hover:bg-[#FACC15]"
                     >
-                      <span>Test in Studio</span>
+                      <span>Try in Search</span>
                       <ArrowUpRight
                         className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
                         aria-hidden="true"
@@ -920,7 +920,7 @@ export function EdaView({ gallery, onImportPinpointData, onTestQueryInStudio, on
                           {instructionAnalysis.tokens.length} tokens · {instructionAnalysis.matchedSet.size} lexicon hits
                         </span>
                       </div>
-                      <p className="mt-1.5 font-mono text-xs leading-relaxed text-[#52525E] dark:text-[#A1A1AA]">
+                      <p className="mt-1.5 flex flex-wrap font-mono text-xs leading-relaxed text-[#52525E] dark:text-[#A1A1AA]">
                         {instructionAnalysis.tokens.map((token, index) => {
                           const isHit = instructionAnalysis.matchedSet.has(token);
                           return (
