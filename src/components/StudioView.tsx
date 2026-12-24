@@ -10,6 +10,7 @@ import type {
   RetrievalResponse,
 } from '../core/types';
 import { computeStage1RankDeltas } from '../core/eda';
+import { canBeReference, reachableTargets, type ReferenceSlot } from '../core/references';
 import { AssetVisual } from './AssetVisual';
 import { SketchPad, type SketchPadHandle } from './SketchPad';
 
@@ -27,6 +28,8 @@ interface StudioViewProps {
   error: string | null;
   onChangeReference: (slot: 0 | 1, assetId: string | null) => void;
   onUploadReference: (file: File, targetSlot?: 0 | 1) => Promise<void>;
+  onUseAsReference: (slot: ReferenceSlot, asset: GalleryAsset) => void;
+  onSketchSearch: (file: File) => Promise<void>;
   onChangeInstruction: (val: string) => void;
   onChangeMode: (mode: RetrievalMode) => void;
   onApplyPreset: (preset: PresetQuery) => void;
@@ -35,6 +38,8 @@ interface StudioViewProps {
   onInspectMatch: (match: RankedMatch) => void;
   activeBenchmark?: BenchmarkQuery | null;
   onClearBenchmark?: () => void;
+  /** Ids in the searched gallery, or null while unknown. */
+  indexedIds?: ReadonlySet<string> | null;
   topKChoice?: 5 | 10 | 20 | 'all';
   onChangeTopKChoice?: (k: 5 | 10 | 20 | 'all') => void;
 }
@@ -51,6 +56,8 @@ export function StudioView({
   error,
   onChangeReference,
   onUploadReference,
+  onUseAsReference,
+  onSketchSearch,
   onChangeInstruction,
   onChangeMode,
   onApplyPreset,
@@ -59,6 +66,7 @@ export function StudioView({
   onInspectMatch,
   activeBenchmark = null,
   onClearBenchmark,
+  indexedIds = null,
   topKChoice = 'all',
   onChangeTopKChoice,
 }: StudioViewProps) {
@@ -90,23 +98,22 @@ export function StudioView({
 
   const rankDeltas = results ? computeStage1RankDeltas(allMatches) : new Map<string, number>();
   const fullRankById = new Map(allMatches.map((m) => [m.asset.id, m.rank]));
-  const posSet = activeBenchmark ? new Set(activeBenchmark.positiveIds) : null;
+  const posSet = activeBenchmark ? new Set(reachableTargets(activeBenchmark.positiveIds, indexedIds)) : null;
   const negSet = activeBenchmark?.negativeIds ? new Set(activeBenchmark.negativeIds) : null;
 
   const evalSummary = (() => {
-    if (!activeBenchmark || !results || !posSet) return null;
+    if (!activeBenchmark || !results || !posSet || posSet.size === 0) return null;
     const rankedIds = allMatches.map((m) => m.asset.id);
     const firstPosIdx = rankedIds.findIndex((id) => posSet.has(id));
     const sliceIds = displayedMatches.map((m) => m.asset.id);
     const hitsInSlice = sliceIds.filter((id) => posSet.has(id)).length;
-    const uniquePosCount = Math.max(1, posSet.size);
     return {
       hitAt1: firstPosIdx === 0,
       firstRank: firstPosIdx >= 0 ? firstPosIdx + 1 : null,
       rr: firstPosIdx >= 0 ? 1 / (firstPosIdx + 1) : 0,
       hitsInSlice,
       totalPositives: posSet.size,
-      recallAtK: hitsInSlice / uniquePosCount,
+      recallAtK: hitsInSlice / posSet.size,
       precisionAtK: sliceIds.length > 0 ? hitsInSlice / sliceIds.length : 0,
     };
   })();
@@ -129,7 +136,7 @@ export function StudioView({
       try {
         const file = await sketchRef.current?.getSketchFile();
         if (file) {
-          await onUploadReference(file, 0);
+          await onSketchSearch(file);
         } else if (instruction.trim().length > 0) {
           onRunRetrieve({ mode: 'text' });
         }
@@ -332,13 +339,10 @@ export function StudioView({
             <div className="space-y-3 border-t border-[#EDEDF2] pt-5 dark:border-[#22222A]">
               <div className="flex items-center justify-between gap-2">
                 <span className="micro-label">Sketch Query</span>
-                {ref1 && hasSketch ? (
+                {hasSketch ? (
                   <button
                     type="button"
-                    onClick={() => {
-                      onChangeReference(0, null);
-                      sketchRef.current?.resetSketch();
-                    }}
+                    onClick={() => sketchRef.current?.resetSketch()}
                     className="text-[11px] font-medium text-[#686875] underline underline-offset-4 transition-colors hover:text-[#111114] dark:text-[#9CA3AF] dark:hover:text-[#F4F4F6]"
                   >
                     Remove sketch
@@ -439,7 +443,7 @@ export function StudioView({
                         className="field !py-1.5 text-xs"
                       >
                         <option value="">None selected</option>
-                        {gallery.map((asset) => (
+                        {gallery.filter(canBeReference).map((asset) => (
                           <option key={asset.id} value={asset.id}>
                             {asset.title}
                           </option>
@@ -497,7 +501,7 @@ export function StudioView({
                     {results.latencyMs >= 1000 ? `${(results.latencyMs / 1000).toFixed(1)} s` : `${results.latencyMs.toFixed(1)} ms`} ·{' '}
                     {results.source === 'huggingface-space' ? 'BGE-VL · HF Space · ' : ''}
                     {results.mode}
-                    {results.mode !== 'text' && referenceIds.length === 2 ? ` · ${results.fusion}` : ''}
+                    {(results.mode === 'composed' || results.mode === 'image') && referenceIds.length === 2 ? ` · ${results.fusion}` : ''}
                   </span>
                 ) : (
                   'Configure a query to project and rank gallery assets'
@@ -564,6 +568,14 @@ export function StudioView({
                       <span>MRR {evalSummary.rr.toFixed(2)}</span>
                     </>
                   )}
+                  {posSet?.size === 0 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-semibold text-[#B45309] dark:text-[#FBBF24]">
+                        Not scored: the searched gallery does not contain these targets
+                      </span>
+                    </>
+                  )}
                 </div>
                 {onClearBenchmark && (
                   <button
@@ -626,7 +638,9 @@ export function StudioView({
                           >
                             {achievedRank !== null
                               ? `Rank #${String(achievedRank).padStart(2, '0')} · ${inTopK ? `In Top ${kCutoff}` : `Outside Top ${kCutoff}`}`
-                              : 'Outside active filter'}
+                              : posSet?.has(posId)
+                                ? `Not in the top ${allMatches.length}`
+                                : 'Not in the searched gallery'}
                           </p>
                         </div>
                       </button>
@@ -753,7 +767,7 @@ export function StudioView({
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => onChangeReference(0, match.asset.id)}
+                            onClick={() => onUseAsReference(0, match.asset)}
                             aria-label={`Set ${match.asset.title} as Reference 1`}
                             className="text-[#52525E] transition-colors hover:text-[#9A6700] dark:text-[#9CA3AF] dark:hover:text-[#F2B705]"
                           >
@@ -761,7 +775,7 @@ export function StudioView({
                           </button>
                           <button
                             type="button"
-                            onClick={() => onChangeReference(1, match.asset.id)}
+                            onClick={() => onUseAsReference(1, match.asset)}
                             aria-label={`Set ${match.asset.title} as Reference 2`}
                             className="text-[#52525E] transition-colors hover:text-[#9A6700] dark:text-[#9CA3AF] dark:hover:text-[#F2B705]"
                           >

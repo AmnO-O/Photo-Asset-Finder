@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CURATED_GALLERY, EDA_BENCHMARK_QUERIES, PRESET_QUERIES } from './data/gallery';
 import { extractImageAssetFromFile } from './utils/imageFeatures';
+import { assetsForRequest, nextReferenceIds, type ReferenceSlot } from './core/references';
 import type {
   BenchmarkQuery,
   GalleryAsset,
@@ -16,6 +17,9 @@ import { GalleryView } from './components/GalleryView';
 import { BenchmarksView } from './components/BenchmarksView';
 import { PipelineView } from './components/PipelineView';
 import { LightboxModal } from './components/LightboxModal';
+
+/** The Space returns at most 50 matches. Always ask for all of them; Top-K only filters the view. */
+const SEARCH_TOP_K = 50;
 
 export function App() {
   const [theme, setTheme] = useState<ThemeMode>(() => {
@@ -44,6 +48,7 @@ export function App() {
   });
   const [topKChoice, setTopKChoice] = useState<5 | 10 | 20 | 'all'>('all');
   const [pinpointAvailable, setPinpointAvailable] = useState(false);
+  const [indexedIds, setIndexedIds] = useState<ReadonlySet<string> | null>(null);
 
   const [results, setResults] = useState<RetrievalResponse | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -99,23 +104,26 @@ export function App() {
       setError(null);
 
       try {
+        // Text mode ignores references, so none are sent.
+        const sentRefs = activeMode === 'text' ? [] : activeRefs;
         // Fine-tuned BGE-VL behind the Hugging Face Space. No local fallback on error.
         const res = await fetch('/api/hf-retrieve', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            referenceIds: activeRefs,
+            referenceIds: sentRefs,
             instruction: activeInstr,
             mode: activeMode,
-            topK: topKChoice === 'all' ? 50 : topKChoice,
-            customAssets: activeCustom,
+            topK: SEARCH_TOP_K,
+            customAssets: assetsForRequest(sentRefs, activeCustom),
           }),
         });
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error || `Server responded with ${res.status}`);
+        // Proxies and body-size errors answer with HTML, not JSON.
+        const data = (await res.json().catch(() => null)) as (RetrievalResponse & { error?: string }) | null;
+        if (!res.ok || !data) {
+          throw new Error(data?.error || `Server responded with ${res.status}`);
         }
-        setResults(data as RetrievalResponse);
+        setResults(data);
       } catch (err) {
         setResults(null);
         setError(err instanceof Error ? err.message : 'Hugging Face model error');
@@ -123,7 +131,7 @@ export function App() {
         setIsLoading(false);
       }
     },
-    [mode, referenceIds, instruction, customAssets, topKChoice]
+    [mode, referenceIds, instruction, customAssets]
   );
 
   // Hide the PinPoint EDA panel when the licensed dataset is not on the server.
@@ -142,39 +150,46 @@ export function App() {
     };
   }, []);
 
-  // Run initial query on first mount so the Studio opens populated
+  // A benchmark can only be scored on targets the Space has indexed.
   useEffect(() => {
-    void executeRetrieval();
+    if (!activeBenchmark || indexedIds) return;
+    let cancelled = false;
+    fetch('/api/hf-gallery')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { images?: Array<{ id: string }> } | null) => {
+        if (!cancelled && data?.images) setIndexedIds(new Set(data.images.map((image) => image.id)));
+      })
+      .catch(() => {
+        // Without the list, every target is treated as searchable.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeBenchmark, indexedIds]);
+
+  // Run initial query on first mount so the Studio opens populated.
+  // The sketch pad always opens blank, so a restored Sketch mode starts from the text.
+  useEffect(() => {
+    void executeRetrieval(mode === 'sketch' ? { mode: 'text' } : undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function computeNextRefs(prev: string[], slot: 0 | 1, assetId: string | null): string[] {
-    const next = [...prev];
-    if (assetId === null) {
-      next.splice(slot, 1);
-    } else if (slot === 0) {
-      next[0] = assetId;
-    } else {
-      if (next.length === 0) {
-        next[0] = assetId;
-      } else {
-        next[1] = assetId;
-      }
+  function handleChangeReference(slot: ReferenceSlot, assetId: string | null) {
+    const nextRefs = nextReferenceIds(referenceIds, slot, assetId);
+    setReferenceIds(nextRefs);
+    // Text and Sketch mode do not show the slots, so move to a mode that uses the photo.
+    if (assetId !== null && (mode === 'text' || mode === 'sketch')) setMode('composed');
+  }
+
+  /** Use any asset as a reference, including a search result that is not in the local pool yet. */
+  function handleAssignAsset(slot: ReferenceSlot, asset: GalleryAsset) {
+    if (!gallery.some((item) => item.id === asset.id)) {
+      setCustomAssets((prev) => [...prev, { ...asset, title: `PinPoint ${asset.id.slice(0, 8)}`, isCustom: true }]);
     }
-    return Array.from(new Set(next)).slice(0, 2);
+    handleChangeReference(slot, asset.id);
   }
 
-  function handleChangeReference(slot: 0 | 1, assetId: string | null) {
-    setReferenceIds((prev) => {
-      const deduped = computeNextRefs(prev, slot, assetId);
-      if (mode === 'text' && deduped.length > 0) {
-        setMode('composed');
-      }
-      return deduped;
-    });
-  }
-
-  async function handleUploadReference(file: File, targetSlot?: 0 | 1) {
+  async function handleUploadReference(file: File, targetSlot?: ReferenceSlot) {
     if (!file.type.startsWith('image/')) {
       setError(`Unsupported file type for ${file.name}. Please upload PNG, JPG, or WebP images.`);
       return;
@@ -186,9 +201,8 @@ export function App() {
       const nextCustom = [...customAssets, newAsset];
       setCustomAssets(nextCustom);
 
-      const resolvedSlot: 0 | 1 =
-        targetSlot !== undefined ? targetSlot : referenceIds.length === 0 ? 0 : referenceIds.length === 1 ? 1 : 0;
-      const nextRefs = computeNextRefs(referenceIds, resolvedSlot, newAsset.id);
+      const resolvedSlot: ReferenceSlot = targetSlot ?? (referenceIds.length === 1 ? 1 : 0);
+      const nextRefs = nextReferenceIds(referenceIds, resolvedSlot, newAsset.id);
       const nextMode: RetrievalMode = mode === 'text' ? 'composed' : mode;
       setReferenceIds(nextRefs);
       if (mode === 'text') setMode('composed');
@@ -200,6 +214,20 @@ export function App() {
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to upload reference image');
+    } finally {
+      setIsUploadingRef(false);
+    }
+  }
+
+  /** Search with the drawing alone. It never joins the photo slots or the gallery pool. */
+  async function handleSketchSearch(file: File) {
+    setIsUploadingRef(true);
+    setError(null);
+    try {
+      const sketch = await extractImageAssetFromFile(file);
+      await executeRetrieval({ mode: 'sketch', referenceIds: [sketch.id], customAssetsOverride: [sketch] });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to read the sketch');
     } finally {
       setIsUploadingRef(false);
     }
@@ -302,7 +330,7 @@ export function App() {
     setReferenceIds((prev) => prev.filter((id) => id !== assetId));
   }
 
-  function handleAssignFromGallery(slot: 0 | 1, assetId: string) {
+  function handleAssignFromGallery(slot: ReferenceSlot, assetId: string) {
     handleChangeReference(slot, assetId);
     setActiveTab('studio');
   }
@@ -332,6 +360,8 @@ export function App() {
             error={error}
             onChangeReference={handleChangeReference}
             onUploadReference={handleUploadReference}
+            onUseAsReference={handleAssignAsset}
+            onSketchSearch={handleSketchSearch}
             onChangeInstruction={setInstruction}
             onChangeMode={setMode}
             onApplyPreset={handleApplyPreset}
@@ -343,6 +373,7 @@ export function App() {
             }}
             activeBenchmark={activeBenchmark}
             onClearBenchmark={() => setActiveBenchmark(null)}
+            indexedIds={indexedIds}
             topKChoice={topKChoice}
             onChangeTopKChoice={setTopKChoice}
           />
@@ -406,7 +437,7 @@ export function App() {
           setInspectedAsset(null);
           setInspectedMatch(null);
         }}
-        onAssignReference={(assetId, slot) => handleChangeReference(slot, assetId)}
+        onAssignReference={(asset, slot) => handleAssignAsset(slot, asset)}
       />
     </div>
   );

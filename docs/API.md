@@ -223,13 +223,14 @@ Request body:
   becomes `composed`, and `sketch` without one becomes `image`.
 - `referenceIds` may name built-in assets, `customAssets`, or browser-uploaded
   `data:` assets. Assets without a photo (the generated plates) return `400`.
-- `topK` is clamped to 1-12.
+- `topK` is clamped to 1-50.
+- `customAssets` only needs the assets named in `referenceIds`. The body limit is 12 MB.
 
 Response (`200`): a `RetrievalResponse` with `"source": "huggingface-space"`,
 `galleryCount` (read from the Space summary: 2,000 for the current built gallery),
 `latencyMs` (includes network and Space wake-up),
-and one match per returned card. Each synthetic asset has id `hf:<signature>` and the
-remote image URL. Scores are the model's cosine similarity.
+and one match per returned card. Each synthetic asset uses the PinPoint signature as
+its id, so it matches benchmark ground truth ids, and has the remote image URL. Scores are the model's cosine similarity.
 
 Errors: `400` for a missing instruction, missing reference or asset without a
 photo; `502` when the Space fails or times out (for example a Space that did

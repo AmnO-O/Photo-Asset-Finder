@@ -100,7 +100,7 @@ export function TopBar({
               setMobileOpen(false);
               onTriggerUpload();
             }}
-            className="shrink-0 rounded-lg bg-[#F2B705] px-3.5 py-2 text-xs font-semibold whitespace-nowrap text-[#0A0A0C] shadow-[0_8px_20px_-14px_rgba(242,183,5,0.95)] transition-all duration-150 hover:bg-[#E5AC04] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F2B705] dark:hover:bg-[#FACC15] md:px-4"
+            className="hidden shrink-0 rounded-lg bg-[#F2B705] px-3.5 py-2 text-xs font-semibold whitespace-nowrap text-[#0A0A0C] shadow-[0_8px_20px_-14px_rgba(242,183,5,0.95)] transition-all duration-150 hover:bg-[#E5AC04] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F2B705] dark:hover:bg-[#FACC15] sm:block md:px-4"
           >
             Upload Assets
           </button>
@@ -142,6 +142,16 @@ export function TopBar({
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={() => {
+                setMobileOpen(false);
+                onTriggerUpload();
+              }}
+              className="mt-2 w-full rounded-lg bg-[#F2B705] px-3 py-2.5 text-sm font-semibold text-[#0A0A0C] transition-colors hover:bg-[#E5AC04] sm:hidden dark:hover:bg-[#FACC15]"
+            >
+              Upload Assets
+            </button>
           </div>
         </nav>
       )}

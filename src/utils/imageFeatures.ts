@@ -1,6 +1,28 @@
 import type { GalleryAsset } from '../core/types';
 import { POOLER_DIM } from '../core/retrieval';
 
+/** The model resizes to a few hundred pixels, so larger uploads only slow the request down. */
+const MAX_UPLOAD_SIDE = 1280;
+const MAX_DATA_URL_LENGTH = 2_000_000;
+
+/** Re-encode big uploads as a smaller JPEG. Small images stay untouched. */
+function shrinkForUpload(img: HTMLImageElement, dataUrl: string): string {
+  const longestSide = Math.max(img.naturalWidth, img.naturalHeight);
+  if (longestSide <= MAX_UPLOAD_SIDE && dataUrl.length <= MAX_DATA_URL_LENGTH) return dataUrl;
+
+  const scale = Math.min(1, MAX_UPLOAD_SIDE / Math.max(1, longestSide));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return dataUrl;
+  ctx.fillStyle = '#FFFFFF'; // JPEG has no transparency
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', 0.88);
+}
+
 /**
  * Extract a deterministic 64-dim Stage 0 visual pooler vector from an uploaded image
  * using an offscreen 64x64 HTMLCanvasElement (luminance, warmth, channel balance, edge contrast).
@@ -118,7 +140,7 @@ export async function extractImageAssetFromFile(file: File): Promise<GalleryAsse
     palette: paletteLabel,
     tags,
     kind: 'photo',
-    imageUrl: dataUrl,
+    imageUrl: shrinkForUpload(img, dataUrl),
     poolerOutput: pooler,
     isCustom: true,
   };

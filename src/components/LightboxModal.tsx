@@ -2,13 +2,14 @@ import { useEffect } from 'react';
 import { X } from 'lucide-react';
 import type { GalleryAsset, RankedMatch } from '../core/types';
 import { AssetVisual } from './AssetVisual';
+import { canBeReference, type ReferenceSlot } from '../core/references';
 
 interface LightboxModalProps {
   asset: GalleryAsset | null;
   match?: RankedMatch | null;
   referenceIds: string[];
   onClose: () => void;
-  onAssignReference: (assetId: string, slot: 0 | 1) => void;
+  onAssignReference: (asset: GalleryAsset, slot: ReferenceSlot) => void;
 }
 
 function ScoreBar({ label, value }: { label: string; value: number }) {
@@ -141,28 +142,34 @@ export function LightboxModal({
             </dl>
           </div>
 
-          <div className="mt-6 flex flex-wrap gap-3 border-t border-[#E0E0E7] pt-4 dark:border-[#24242C]">
-            <button
-              type="button"
-              onClick={() => {
-                onAssignReference(asset.id, 0);
-                onClose();
-              }}
-              className="flex-1 whitespace-nowrap rounded-md bg-[#F2B705] px-4 py-2.5 text-xs font-semibold text-[#0A0A0C] transition-colors hover:bg-[#E5AC04] focus-visible:outline-2 focus-visible:outline-[#F2B705] dark:hover:bg-[#FACC15]"
-            >
-              {isSlot1 ? 'Active in Slot 1' : 'Use as Reference 1'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onAssignReference(asset.id, 1);
-                onClose();
-              }}
-              className="flex-1 whitespace-nowrap rounded-md border border-[#D4D4DC] bg-[#ECECF0] px-4 py-2.5 text-xs font-medium text-[#111114] transition-colors hover:border-[#9A6700] focus-visible:outline-2 focus-visible:outline-[#F2B705] dark:border-[#2F2F38] dark:bg-[#1B1B21] dark:text-[#F4F4F6] dark:hover:border-[#F2B705]"
-            >
-              {isSlot2 ? 'Active in Slot 2' : 'Use as Reference 2'}
-            </button>
-          </div>
+          {canBeReference(asset) ? (
+            <div className="mt-6 flex flex-wrap gap-3 border-t border-[#E0E0E7] pt-4 dark:border-[#24242C]">
+              <button
+                type="button"
+                onClick={() => {
+                  onAssignReference(asset, 0);
+                  onClose();
+                }}
+                className="flex-1 whitespace-nowrap rounded-md bg-[#F2B705] px-4 py-2.5 text-xs font-semibold text-[#0A0A0C] transition-colors hover:bg-[#E5AC04] focus-visible:outline-2 focus-visible:outline-[#F2B705] dark:hover:bg-[#FACC15]"
+              >
+                {isSlot1 ? 'Active in Slot 1' : 'Use as Reference 1'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onAssignReference(asset, 1);
+                  onClose();
+                }}
+                className="flex-1 whitespace-nowrap rounded-md border border-[#D4D4DC] bg-[#ECECF0] px-4 py-2.5 text-xs font-medium text-[#111114] transition-colors hover:border-[#9A6700] focus-visible:outline-2 focus-visible:outline-[#F2B705] dark:border-[#2F2F38] dark:bg-[#1B1B21] dark:text-[#F4F4F6] dark:hover:border-[#F2B705]"
+              >
+                {isSlot2 ? 'Active in Slot 2' : 'Use as Reference 2'}
+              </button>
+            </div>
+          ) : (
+            <p className="mt-6 border-t border-[#E0E0E7] pt-4 text-xs text-[#686875] dark:border-[#24242C] dark:text-[#9CA3AF]">
+              This is a drawing, not a photo, so it cannot be used as a reference.
+            </p>
+          )}
         </div>
       </div>
     </div>
