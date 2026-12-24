@@ -1,0 +1,106 @@
+export const ERASER = '#FFFFFF';
+
+/** A ready-made outline. The path is drawn in a 100 by 100 box. */
+export interface SketchShape {
+  word: string;
+  path: string;
+}
+
+export type SketchMark =
+  | { kind: 'shape'; shape: SketchShape; ink: string }
+  | { kind: 'stroke'; points: Array<{ x: number; y: number }>; ink: string; width: number };
+
+export interface SketchStep {
+  marks: SketchMark[];
+  /** The words that the shapes put at the start of the text. The rest of the text is the person's own. */
+  word: string;
+  /** What this step did to the text, so that undo can take it back. */
+  textChange?: { before: string; after: string };
+}
+
+export interface SketchState {
+  /** Every step so far; the last one is on the canvas. */
+  steps: SketchStep[];
+  text: string;
+}
+
+export const BLANK_STEP: SketchStep = { marks: [], word: '' };
+
+export function currentStep(state: SketchState): SketchStep {
+  return state.steps[state.steps.length - 1] ?? BLANK_STEP;
+}
+
+export function hasInk(step: SketchStep): boolean {
+  return step.marks.some((mark) => mark.ink !== ERASER);
+}
+
+/** What follows the shape words, or null when the person has changed them. */
+function textAfterWord(text: string, word: string): string | null {
+  if (!word || !text.toLowerCase().startsWith(word)) return null;
+  const rest = text.slice(word.length);
+  return /^[a-z]/i.test(rest) ? null : rest;
+}
+
+function withoutWord(rest: string): string {
+  return rest.replace(/^[\s,]+/, '');
+}
+
+export function addStroke(state: SketchState, mark: Extract<SketchMark, { kind: 'stroke' }>): SketchState {
+  const { marks, word } = currentStep(state);
+  return { ...state, steps: [...state.steps, { marks: [...marks, mark], word }] };
+}
+
+/** Put a shape on the canvas and its word in the text. It replaces a shape that nobody has drawn on yet. */
+export function addShape(state: SketchState, shape: SketchShape, ink: string): SketchState {
+  const { marks, word } = currentStep(state);
+  const last = marks[marks.length - 1];
+  if (last?.kind === 'shape' && last.shape === shape && last.ink === ink) return state;
+  const nextMarks: SketchMark[] = [
+    ...(last?.kind === 'shape' ? marks.slice(0, -1) : marks),
+    { kind: 'shape', shape, ink },
+  ];
+
+  const rest = textAfterWord(state.text, word);
+  const own = rest ?? state.text;
+  const shapeWords = nextMarks.flatMap((mark) => (mark.kind === 'shape' ? [mark.shape.word] : []));
+  const nextWord = Array.from(new Set(shapeWords))
+    .filter((item) => !own.toLowerCase().includes(item))
+    .join(' and ');
+
+  let text: string;
+  if (!nextWord) text = rest === null ? own : withoutWord(own);
+  else if (rest !== null) text = nextWord + rest;
+  else text = own.trim() ? `${nextWord}, ${own}` : nextWord;
+  const step = { marks: nextMarks, word: nextWord, textChange: { before: state.text, after: text } };
+  return { steps: [...state.steps, step], text };
+}
+
+/** Change only the words that came from the shapes, never what the person typed. */
+function swapWord(text: string, from: string, to: string): string {
+  const rest = from === to ? null : textAfterWord(text, from);
+  if (rest === null) return text;
+  return to ? to + rest : withoutWord(rest);
+}
+
+export function undo(state: SketchState): SketchState {
+  if (state.steps.length < 2) return state;
+  const steps = state.steps.slice(0, -1);
+  const { word, textChange } = currentStep(state);
+  const isUntouched = textChange?.after === state.text;
+  return { steps, text: isUntouched ? textChange.before : swapWord(state.text, word, steps[steps.length - 1].word) };
+}
+
+export function clear(state: SketchState): SketchState {
+  const text = swapWord(state.text, currentStep(state).word, '');
+  return { steps: [...state.steps, { ...BLANK_STEP, textChange: { before: state.text, after: text } }], text };
+}
+
+/**
+ * The text to search with a drawing. A bare word such as "dog" still ranks line drawings first;
+ * "a photo of dog" finds photos. Text that already names a kind of picture stays as it is.
+ */
+export function textForSketch(text: string): string {
+  const words = text.trim();
+  const namesPicture = /\b(photo|picture|image|drawing|sketch|illustration|painting|cartoon)/i.test(words);
+  return !words || namesPicture ? words : `a photo of ${words}`;
+}

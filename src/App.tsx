@@ -4,6 +4,7 @@ import { extractImageAssetFromFile } from './utils/imageFeatures';
 import {
   SKETCH_COLLECTION,
   isOwnPhoto,
+  isSketchOnly,
   originalUrl,
   readStored,
   writeStored,
@@ -21,6 +22,7 @@ import {
   type SearchQuery,
   type View,
 } from './core/searchUrl';
+import { textForSketch, type SketchStep } from './core/sketch';
 import type { BenchmarkQuery, GalleryAsset, PresetQuery, RetrievalResponse } from './core/types';
 import { TopBar, type ThemeMode } from './components/TopBar';
 import { SearchView, type FinishedSearch } from './components/SearchView';
@@ -47,7 +49,7 @@ interface RunOptions {
   scroll?: boolean;
 }
 
-type OpenDialog = { type: 'picker' } | { type: 'sketch'; editing?: GalleryAsset } | null;
+type OpenDialog = { type: 'picker' } | { type: 'sketch'; editing?: { id: string; step?: SketchStep } } | null;
 
 /** Storage keeps ids only; photos are rebuilt from them. */
 function loadSaved(): GalleryAsset[] {
@@ -103,6 +105,8 @@ export function App() {
   const running = useRef<AbortController | null>(null);
   const finished = useRef(new Map<string, FinishedSearch>());
   const lastSearch = useRef({ url: '/', key: '' });
+  /** The marks behind each sketch photo, so it can be edited again. */
+  const sketchSteps = useRef(new Map<string, SketchStep>());
   /** Set when a person starts a search; the results take it and scroll into view. */
   const wantsScroll = useRef(false);
 
@@ -210,7 +214,7 @@ export function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           referenceIds: query.references.map((asset) => asset.id),
-          instruction: query.instruction,
+          instruction: isSketchOnly(query.references) ? textForSketch(query.instruction) : query.instruction,
           mode,
           topK: SEARCH_TOP_K,
           customAssets: query.references,
@@ -411,11 +415,13 @@ export function App() {
     };
   }, [acceptsPhotos, addPhotos]);
 
-  async function handleUseSketch(file: File, editing?: GalleryAsset) {
+  async function handleUseSketch(file: File, step: SketchStep, text: string, editedId?: string) {
     try {
       const drawn = await extractImageAssetFromFile(file);
       const sketch: GalleryAsset = { ...drawn, title: 'Your sketch', collection: SKETCH_COLLECTION };
-      applyToSearch((prev) => (editing ? replaceReference(prev, editing.id, sketch) : addReference(prev, sketch)));
+      sketchSteps.current.set(sketch.id, step);
+      setInstruction(text);
+      applyToSearch((prev) => (editedId ? replaceReference(prev, editedId, sketch) : addReference(prev, sketch)));
     } catch {
       setDialog(null);
       setNotice('The sketch could not be read. Please draw it again.');
@@ -436,10 +442,12 @@ export function App() {
 
   /** Optional helper: rewrite the text with a free LLM. The ranking still comes from BGE-VL. */
   async function improveQuery(text: string): Promise<string> {
+    // A sketch says what to find; a photo is something to change.
+    const mode = isSketchOnly(references) ? 'sketch' : (modeForQuery(references.length, text) ?? 'text');
     const res = await fetch('/api/improve-query', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ instruction: text, mode: modeForQuery(references.length, text) ?? 'text' }),
+      body: JSON.stringify({ instruction: text, mode }),
     });
     const data = (await res.json().catch(() => ({}))) as { instruction?: string; error?: string };
     if (!res.ok || !data.instruction) throw new Error(data.error || `The server answered with an error (${res.status}).`);
@@ -533,7 +541,8 @@ export function App() {
               onChangeInstruction: setInstruction,
               onAddPhoto: () => setDialog({ type: 'picker' }),
               onRemovePhoto: (id) => setReferences((prev) => prev.filter((asset) => asset.id !== id)),
-              onEditSketch: (asset) => setDialog({ type: 'sketch', editing: asset }),
+              onEditSketch: (asset) =>
+                setDialog({ type: 'sketch', editing: { id: asset.id, step: sketchSteps.current.get(asset.id) } }),
               onSearch: () => void runSearch({ references, instruction }),
               onCancel: cancelSearch,
               onClear: clearSearch,
@@ -632,8 +641,9 @@ export function App() {
       )}
       {dialog?.type === 'sketch' && (
         <SketchDialog
-          initialImage={dialog.editing?.imageUrl}
-          onUse={(file) => void handleUseSketch(file, dialog.editing)}
+          initialStep={dialog.editing?.step}
+          initialText={instruction}
+          onUse={(file, step, text) => void handleUseSketch(file, step, text, dialog.editing?.id)}
           onClose={() => setDialog(null)}
         />
       )}

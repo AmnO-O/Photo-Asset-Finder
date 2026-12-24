@@ -29,15 +29,16 @@ export function TopBar({ view, theme, showDataset, onNavigate, onToggleTheme }: 
 
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-page/95 backdrop-blur-sm">
-      <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-2 px-4 md:px-6">
+      {/* Equal side columns keep the menu in the middle of the page. */}
+      <div className="mx-auto grid h-16 max-w-[1440px] grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 md:px-6">
         <button
           type="button"
           onClick={() => onNavigate('search')}
           aria-label="Photo Asset Finder, go to search"
-          className="flex shrink-0 items-center gap-2 rounded-md font-display text-lg font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
+          className="flex items-center gap-2 justify-self-start rounded-md font-display text-lg font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
         >
           <img src="/logo.svg" alt="" className="h-8 w-8 rounded-md" />
-          <span className="hidden sm:inline">Photo Asset Finder</span>
+          <span className="hidden whitespace-nowrap sm:inline">Photo Asset Finder</span>
         </button>
 
         <nav aria-label="Main" className="flex h-full items-stretch">
@@ -56,7 +57,7 @@ export function TopBar({ view, theme, showDataset, onNavigate, onToggleTheme }: 
           ))}
         </nav>
 
-        <button type="button" onClick={onToggleTheme} aria-label={themeLabel} title={themeLabel} className="btn w-10 shrink-0 px-0!">
+        <button type="button" onClick={onToggleTheme} aria-label={themeLabel} title={themeLabel} className="btn w-10 justify-self-end px-0!">
           {theme === 'dark' ? <Sun className="h-4 w-4" aria-hidden="true" /> : <Moon className="h-4 w-4" aria-hidden="true" />}
         </button>
       </div>
