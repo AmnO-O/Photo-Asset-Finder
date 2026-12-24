@@ -18,6 +18,11 @@ export function isOwnPhoto(asset: GalleryAsset): boolean {
   return asset.collection === UPLOAD_COLLECTION || asset.collection === SKETCH_COLLECTION;
 }
 
+/** With only sketches there is no photo to change, so the text says what to find. */
+export function isSketchOnly(references: GalleryAsset[]): boolean {
+  return references.length > 0 && references.every((asset) => asset.collection === SKETCH_COLLECTION);
+}
+
 /** Address of the original image, or null for photos that only exist in this tab. */
 export function originalUrl(asset: GalleryAsset): string | null {
   const url = asset.imageUrl;

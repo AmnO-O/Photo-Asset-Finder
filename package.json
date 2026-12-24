@@ -8,7 +8,7 @@
     "build": "vite build && tsc --noEmit",
     "start": "tsx server.ts --production",
     "lint": "eslint .",
-    "test": "tsx --test src/core/retrieval.test.ts src/core/references.test.ts"
+    "test": "tsx --test src/core/retrieval.test.ts src/core/references.test.ts src/core/sketch.test.ts"
   },
   "dependencies": {
     "express": "^4.21.2",

@@ -1,8 +1,9 @@
 import { useState, type RefObject } from 'react';
 import { ImagePlus, Loader2, PencilLine, Search, Sparkles, X } from 'lucide-react';
 import { MAX_REFERENCES, modeForQuery } from '../core/references';
+import { textForSketch } from '../core/sketch';
 import type { GalleryAsset } from '../core/types';
-import { SKETCH_COLLECTION } from '../utils/photoActions';
+import { isSketchOnly, SKETCH_COLLECTION } from '../utils/photoActions';
 import { AssetVisual } from './AssetVisual';
 
 const CHANGE_IDEAS = ['in deep navy', 'at night', 'in heavy rain'];
@@ -46,6 +47,7 @@ export function SearchComposer({
   const [improved, setImproved] = useState<{ before: string; after: string } | null>(null);
 
   const hasPhoto = references.length > 0;
+  const fromSketch = isSketchOnly(references);
   const hasText = instruction.trim().length > 0;
   const canSearch = modeForQuery(references.length, instruction) !== null && !isAddingPhoto;
   const ideas = hasPhoto ? CHANGE_IDEAS : SCENE_IDEAS;
@@ -128,8 +130,8 @@ export function SearchComposer({
         <div className="min-w-0 flex-1">
           <div className="mb-1.5 flex min-h-7 items-center justify-between gap-2">
             <label htmlFor="search-text" className="text-sm font-semibold">
-              {hasPhoto ? 'What should change?' : 'Describe the photo'}
-              {hasPhoto && <span className="hidden font-normal text-muted sm:inline"> (optional)</span>}
+              {fromSketch ? 'What is it?' : hasPhoto ? 'What should change?' : 'Describe the photo'}
+              {hasPhoto && !fromSketch && <span className="hidden font-normal text-muted sm:inline"> (optional)</span>}
             </label>
             {hasText && (
               <button
@@ -161,7 +163,13 @@ export function SearchComposer({
               event.preventDefault();
               event.currentTarget.form?.requestSubmit();
             }}
-            placeholder={hasPhoto ? 'For example: the same dress in deep navy' : 'For example: a wet street with neon lights at night'}
+            placeholder={
+              fromSketch
+                ? 'For example: a red summer dress'
+                : hasPhoto
+                  ? 'For example: the same dress in deep navy'
+                  : 'For example: a wet street with neon lights at night'
+            }
             className="field resize-none text-base! leading-relaxed md:text-sm!"
           />
           {improveError && (
@@ -183,6 +191,14 @@ export function SearchComposer({
                 Undo
               </button>
             </p>
+          ) : fromSketch ? (
+            (!hasText || textForSketch(instruction) !== instruction.trim()) && (
+              <p className="mt-2 text-xs text-muted">
+                {hasText
+                  ? 'We add “a photo of” before your words, so the search looks for photos and not drawings.'
+                  : 'A drawing alone mostly finds other drawings. Say what it is to find real photos.'}
+              </p>
+            )
           ) : (
             !hasText && (
               <div className="mt-2 flex flex-wrap items-center gap-2">
