@@ -8,6 +8,7 @@ import { BENCHMARK_QUERIES, CURATED_GALLERY, EDA_BENCHMARK_QUERIES } from './src
 import { runRetrievalPipeline } from './src/core/retrieval';
 import { runBenchmarkSuite } from './src/core/evaluate';
 import { getWordBucket, parsePinpointAnnotationsJson, type PinpointAttributionEntry } from './src/core/eda';
+import { makeSpaceAsset } from './src/core/searchUrl';
 import type { BenchmarkQuery, GalleryAsset, RankedMatch, RetrievalRequest } from './src/core/types';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -463,29 +464,55 @@ async function startServer() {
   // The gallery index built on Kaggle (2,000 PinPoint images) stores one URL per
   // image; no image files are copied into the repo. The client loads this only
   // when the user opens the Space gallery view.
-  let cachedHfGallery: { count: number; images: Array<{ id: string; url: string }> } | null = null;
+  interface HfGallery {
+    count: number;
+    images: Array<{ id: string; url: string }>;
+  }
+  let cachedHfGallery: HfGallery | null = null;
+  function getHfGallery(): HfGallery | null {
+    if (cachedHfGallery) return cachedHfGallery;
+    const file = path.resolve(__dirname, 'hf-space', 'gallery', 'gallery.json');
+    if (!fs.existsSync(file)) return null;
+    const raw = JSON.parse(fs.readFileSync(file, 'utf-8')) as {
+      count?: number;
+      images?: Array<{ id: string; url: string }>;
+    };
+    // The file also holds build details; the browser only needs the id and URL.
+    const images = (raw.images ?? [])
+      .filter((img) => typeof img.id === 'string' && typeof img.url === 'string')
+      .map(({ id, url }) => ({ id, url }));
+    cachedHfGallery = { count: Number(raw.count) || images.length, images };
+    return cachedHfGallery;
+  }
+
   app.get('/api/hf-gallery', (_req, res) => {
     try {
-      if (!cachedHfGallery) {
-        const file = path.resolve(__dirname, 'hf-space', 'gallery', 'gallery.json');
-        if (!fs.existsSync(file)) {
-          return res.status(404).json({ error: 'Space gallery.json was not found on the server.' });
-        }
-        const raw = JSON.parse(fs.readFileSync(file, 'utf-8')) as {
-          count?: number;
-          images?: Array<{ id: string; url: string }>;
-        };
-        const images = (raw.images ?? []).filter((img) => typeof img.id === 'string' && typeof img.url === 'string');
-        cachedHfGallery = { count: Number(raw.count) || images.length, images };
-      }
-      return res.json({
-        source: 'huggingface-space',
-        count: cachedHfGallery.count,
-        images: cachedHfGallery.images,
-      });
+      const gallery = getHfGallery();
+      if (!gallery) return res.status(404).json({ error: 'Space gallery.json was not found on the server.' });
+      return res.json({ source: 'huggingface-space', count: gallery.count, images: gallery.images });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to load Space gallery';
       return res.status(500).json({ error: message });
+    }
+  });
+
+  // Download one gallery photo. The image host sends no CORS headers, so the
+  // browser cannot save it directly. Only photos listed in gallery.json are served.
+  app.get('/api/photos/:id', async (req, res) => {
+    try {
+      const image = getHfGallery()?.images.find((img) => img.id === req.params.id);
+      if (!image) return res.status(404).json({ error: 'This photo is not in the gallery.' });
+      const upstream = await fetch(image.url, { signal: AbortSignal.timeout(20000) });
+      const type = (upstream.headers.get('content-type') ?? '').split(';')[0].trim();
+      if (!upstream.ok || !type.startsWith('image/')) {
+        return res.status(502).json({ error: 'The photo host did not return this image. Try again later.' });
+      }
+      res.setHeader('Content-Type', type);
+      res.setHeader('Content-Disposition', `attachment; filename="photo-${image.id.slice(0, 8)}.${type === 'image/png' ? 'png' : 'jpg'}"`);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      return res.send(Buffer.from(await upstream.arrayBuffer()));
+    } catch {
+      return res.status(502).json({ error: 'Could not reach the photo host. Try again later.' });
     }
   });
 
@@ -634,17 +661,17 @@ async function startServer() {
     const requestedMode = String(body.mode ?? 'text');
     const rawMode = ['composed', 'image', 'sketch', 'text'].includes(requestedMode) ? requestedMode : 'text';
     if (!rawInstruction) {
-      return res.status(400).json({ error: 'Write a short query first, then press Improve query.' });
+      return res.status(400).json({ error: 'Write a short query first, then press Improve text.' });
     }
     if (rawInstruction.length > 600) {
       return res.status(400).json({ error: 'The query is too long to improve. Keep it under 600 characters.' });
     }
     if (!allowImprove(req.ip ?? 'unknown')) {
-      return res.status(429).json({ error: 'Too many Improve query requests. Wait a minute, then try again.' });
+      return res.status(429).json({ error: 'Too many Improve text requests. Wait a minute, then try again.' });
     }
     const apiKey = process.env.LLM_API_KEY;
     if (!apiKey) {
-      return res.status(503).json({ error: 'Improve query is not set up on this server. Add LLM_API_KEY to the environment.' });
+      return res.status(503).json({ error: 'Improve text is not set up on this server. Add LLM_API_KEY to the environment.' });
     }
     try {
       const response = await fetch(LLM_API_URL, {
@@ -745,21 +772,7 @@ async function startServer() {
       }
       const latencyMs = performance.now() - t0;
       const matches: RankedMatch[] = cards.map((card, index) => {
-        const shortId = card.id.slice(0, 8);
-        const asset: GalleryAsset = {
-          id: card.id,
-          title: `BGE-VL match ${index + 1} (${shortId})`,
-          collection: 'Hugging Face Space gallery',
-          year: '2026',
-          medium: 'PinPoint gallery',
-          dimensions: 'Remote URL',
-          lighting: 'BGE-VL retrieval result',
-          palette: 'PinPoint sample',
-          tags: ['huggingface', 'bge-vl', 'pinpoint'],
-          kind: 'photo',
-          imageUrl: card.url,
-          poolerOutput: new Array<number>(64).fill(0),
-        };
+        const asset = makeSpaceAsset(card.id, card.url);
         return {
           asset,
           rank: index + 1,

@@ -1,78 +1,123 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CURATED_GALLERY, EDA_BENCHMARK_QUERIES, PRESET_QUERIES } from './data/gallery';
 import { extractImageAssetFromFile } from './utils/imageFeatures';
-import { assetsForRequest, nextReferenceIds, type ReferenceSlot } from './core/references';
-import type {
-  BenchmarkQuery,
-  GalleryAsset,
-  PresetQuery,
-  RankedMatch,
-  RetrievalMode,
-  RetrievalResponse,
-} from './core/types';
-import { TopBar, type ActiveTab, type ThemeMode } from './components/TopBar';
-import { StudioView } from './components/StudioView';
+import {
+  SKETCH_COLLECTION,
+  isOwnPhoto,
+  originalUrl,
+  readStored,
+  writeStored,
+  type PhotoActions,
+} from './utils/photoActions';
+import { addReference, MAX_REFERENCES, modeForQuery, replaceReference } from './core/references';
+import {
+  isShareable,
+  makeSpaceAsset,
+  parseUrl,
+  queryKey,
+  resolveAsset,
+  searchUrl,
+  viewUrl,
+  type SearchQuery,
+  type View,
+} from './core/searchUrl';
+import type { BenchmarkQuery, GalleryAsset, PresetQuery, RetrievalResponse } from './core/types';
+import { TopBar, type ThemeMode } from './components/TopBar';
+import { SearchView, type FinishedSearch } from './components/SearchView';
+import { BrowseView, type BrowseSource } from './components/BrowseView';
 import { EdaView } from './components/EdaView';
-import { GalleryView } from './components/GalleryView';
 import { BenchmarksView } from './components/BenchmarksView';
 import { PipelineView } from './components/PipelineView';
-import { LightboxModal } from './components/LightboxModal';
+import { PhotoDetail, type DetailItem } from './components/PhotoDetail';
+import { PhotoPicker, type SpaceGallery } from './components/PhotoPicker';
+import { SketchDialog } from './components/SketchDialog';
+import { TopLayer } from './components/TopLayer';
 
-/** The Space returns at most 50 matches. Always ask for all of them; Top-K only filters the view. */
+/** The Space returns at most 50 matches, so always ask for all of them. */
 const SEARCH_TOP_K = 50;
+const MAX_RECENTS = 8;
+const RECENTS_KEY = 'paf-recent';
+const SAVED_KEY = 'paf-saved';
+
+interface RunOptions {
+  benchmark?: BenchmarkQuery | null;
+  exampleLabel?: string;
+  history?: 'push' | 'replace' | 'none';
+  /** Move the page to the results. Off for searches the app starts itself. */
+  scroll?: boolean;
+}
+
+type OpenDialog = { type: 'picker' } | { type: 'sketch'; editing?: GalleryAsset } | null;
+
+/** Storage keeps ids only; photos are rebuilt from them. */
+function loadSaved(): GalleryAsset[] {
+  const ids = readStored<unknown>(SAVED_KEY, []);
+  if (!Array.isArray(ids)) return [];
+  return ids.map((id) => resolveAsset(String(id))).filter((asset): asset is GalleryAsset => asset !== null);
+}
+
+function loadRecents(): SearchQuery[] {
+  const stored = readStored<unknown>(RECENTS_KEY, []);
+  if (!Array.isArray(stored)) return [];
+  return (stored as Array<{ q?: unknown; photos?: unknown } | null>)
+    .map((item) => ({
+      instruction: String(item?.q ?? ''),
+      references: (Array.isArray(item?.photos) ? item.photos : [])
+        .map((id) => resolveAsset(String(id)))
+        .filter((asset): asset is GalleryAsset => asset !== null),
+    }))
+    .filter((query) => modeForQuery(query.references.length, query.instruction) !== null);
+}
 
 export function App() {
-  const [theme, setTheme] = useState<ThemeMode>(() => {
-    if (typeof document !== 'undefined') {
-      return document.documentElement.classList.contains('dark') ? 'dark' : 'light';
-    }
-    return 'dark';
-  });
+  const [theme, setTheme] = useState<ThemeMode>(() =>
+    document.documentElement.classList.contains('dark') ? 'dark' : 'light'
+  );
+  const [view, setView] = useState<View>(() => parseUrl(window.location.search).view);
+  const [browseSource, setBrowseSource] = useState<BrowseSource>('all');
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>('studio');
-  const [customAssets, setCustomAssets] = useState<GalleryAsset[]>([]);
-  const [edaQueries, setEdaQueries] = useState<BenchmarkQuery[]>(EDA_BENCHMARK_QUERIES);
-  const [activeBenchmark, setActiveBenchmark] = useState<BenchmarkQuery | null>(null);
-  const gallery = useMemo(() => [...CURATED_GALLERY, ...customAssets], [customAssets]);
+  // What the person is putting together now.
+  const [references, setReferences] = useState<GalleryAsset[]>([]);
+  const [instruction, setInstruction] = useState('');
+  const [notice, setNotice] = useState<string | null>(null);
+  const [isAddingPhoto, setIsAddingPhoto] = useState(false);
 
-  const [referenceIds, setReferenceIds] = useState<string[]>(PRESET_QUERIES[0].referenceIds);
-  const [instruction, setInstruction] = useState<string>(PRESET_QUERIES[0].instruction);
-  const [mode, setMode] = useState<RetrievalMode>(() => {
-    try {
-      const saved = window.localStorage.getItem('paf-mode');
-      if (saved === 'composed' || saved === 'image' || saved === 'sketch' || saved === 'text') return saved;
-    } catch {
-      // ignore storage errors
-    }
-    return PRESET_QUERIES[0].mode;
-  });
-  const [topKChoice, setTopKChoice] = useState<5 | 10 | 20 | 'all'>('all');
-  const [pinpointAvailable, setPinpointAvailable] = useState(false);
-  const [indexedIds, setIndexedIds] = useState<ReadonlySet<string> | null>(null);
-
-  const [results, setResults] = useState<RetrievalResponse | null>(null);
+  // What the last finished search returned.
+  const [shown, setShown] = useState<FinishedSearch | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [isUploadingRef, setIsUploadingRef] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [scrollSignal, setScrollSignal] = useState(0);
 
-  const [inspectedAsset, setInspectedAsset] = useState<GalleryAsset | null>(null);
-  const [inspectedMatch, setInspectedMatch] = useState<RankedMatch | null>(null);
+  const [customAssets, setCustomAssets] = useState<GalleryAsset[]>([]);
+  const [saved, setSaved] = useState<GalleryAsset[]>(loadSaved);
+  const [recents, setRecents] = useState<SearchQuery[]>(loadRecents);
+  const [space, setSpace] = useState<SpaceGallery>({ status: 'idle', assets: [] });
+  const [edaQueries, setEdaQueries] = useState<BenchmarkQuery[]>(EDA_BENCHMARK_QUERIES);
+  const [pinpointAvailable, setPinpointAvailable] = useState<boolean | null>(null);
+
+  const [dialog, setDialog] = useState<OpenDialog>(null);
+  const [detail, setDetail] = useState<{ items: DetailItem[]; index: number; isResult: boolean } | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const textRef = useRef<HTMLTextAreaElement>(null);
+  const running = useRef<AbortController | null>(null);
+  const finished = useRef(new Map<string, FinishedSearch>());
+  const lastSearch = useRef({ url: '/', key: '' });
+  /** Set when a person starts a search; the results take it and scroll into view. */
+  const wantsScroll = useRef(false);
+
+  const gallery = useMemo(() => [...CURATED_GALLERY, ...customAssets], [customAssets]);
+  const galleryById = useMemo(() => new Map(gallery.map((asset) => [asset.id, asset])), [gallery]);
+  const uploads = useMemo(() => customAssets.filter(isOwnPhoto), [customAssets]);
+  const samples = useMemo(() => gallery.filter((asset) => !isOwnPhoto(asset)), [gallery]);
+  const savedIds = useMemo(() => new Set(saved.map((asset) => asset.id)), [saved]);
+  const indexedIds = useMemo(
+    () => (space.status === 'ready' ? new Set(space.assets.map((asset) => asset.id)) : null),
+    [space]
+  );
 
   useEffect(() => {
-    try {
-      localStorage.setItem('paf-mode', mode);
-    } catch {
-      // ignore storage errors
-    }
-  }, [mode]);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    if (theme === 'dark') {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
+    document.documentElement.classList.toggle('dark', theme === 'dark');
     try {
       localStorage.setItem('paf-theme', theme);
     } catch {
@@ -80,365 +125,540 @@ export function App() {
     }
   }, [theme]);
 
-  const executeRetrieval = useCallback(
-    async (overrides?: { mode?: RetrievalMode; referenceIds?: string[]; instruction?: string; customAssetsOverride?: GalleryAsset[] }) => {
-      const activeMode = overrides?.mode ?? mode;
-      const activeRefs = overrides?.referenceIds ?? referenceIds;
-      const activeInstr = overrides?.instruction ?? instruction;
-      const activeCustom = overrides?.customAssetsOverride ?? customAssets;
+  useEffect(() => {
+    writeStored(SAVED_KEY, saved.map((asset) => asset.id));
+  }, [saved]);
 
-      if (activeMode !== 'text' && activeRefs.length === 0) {
-        setError('Select at least one reference image, or switch to Text mode.');
-        return;
-      }
-      if (activeMode === 'text' && activeInstr.trim().length === 0) {
-        setError('Enter a text query to search the gallery.');
-        return;
-      }
-      if (activeMode === 'composed' && activeInstr.trim().length === 0) {
-        setError('The Hugging Face model needs a text instruction in Composed mode. Use Image mode or add text.');
-        return;
-      }
+  useEffect(() => {
+    // Searches with an own photo stay in this tab: the photo itself is not stored.
+    const lasting = recents.filter((query) => query.references.every(isShareable));
+    writeStored(
+      RECENTS_KEY,
+      lasting.map((query) => ({ q: query.instruction, photos: query.references.map((asset) => asset.id) }))
+    );
+  }, [recents]);
 
-      setIsLoading(true);
-      setError(null);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 2500);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
 
-      try {
-        // Text mode ignores references, so none are sent.
-        const sentRefs = activeMode === 'text' ? [] : activeRefs;
-        // Fine-tuned BGE-VL behind the Hugging Face Space. No local fallback on error.
-        const res = await fetch('/api/hf-retrieve', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            referenceIds: sentRefs,
-            instruction: activeInstr,
-            mode: activeMode,
-            topK: SEARCH_TOP_K,
-            customAssets: assetsForRequest(sentRefs, activeCustom),
-          }),
-        });
-        // Proxies and body-size errors answer with HTML, not JSON.
-        const data = (await res.json().catch(() => null)) as (RetrievalResponse & { error?: string }) | null;
-        if (!res.ok || !data) {
-          throw new Error(data?.error || `Server responded with ${res.status}`);
-        }
-        setResults(data);
-      } catch (err) {
-        setResults(null);
-        setError(err instanceof Error ? err.message : 'Hugging Face model error');
-      } finally {
+  const loadSpace = useCallback(async () => {
+    setSpace((prev) => ({ ...prev, status: 'loading' }));
+    try {
+      const res = await fetch('/api/hf-gallery');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as { images: Array<{ id: string; url: string }> };
+      setSpace({ status: 'ready', assets: data.images.map((image) => makeSpaceAsset(image.id, image.url)) });
+    } catch {
+      setSpace({ status: 'error', assets: [] });
+    }
+  }, []);
+
+  // The list of searched photos is only needed for browsing, picking and scoring benchmarks.
+  const needsSpace = view === 'browse' || dialog?.type === 'picker' || Boolean(shown?.benchmark);
+  useEffect(() => {
+    if (needsSpace && space.status === 'idle') void loadSpace();
+  }, [needsSpace, space.status, loadSpace]);
+
+  const runSearch = useCallback(async (query: SearchQuery, options: RunOptions = {}) => {
+    const mode = modeForQuery(query.references.length, query.instruction);
+    if (!mode) return;
+    const benchmark = options.benchmark ?? null;
+    const key = `${queryKey(query)}${benchmark?.queryId ?? ''}`;
+
+    running.current?.abort();
+    const controller = new AbortController();
+    running.current = controller;
+
+    setReferences(query.references);
+    setInstruction(query.instruction);
+    setView('search');
+    setNotice(null);
+    setError(null);
+
+    const url = options.exampleLabel ? '/' : searchUrl(query);
+    lastSearch.current = { url, key };
+    if (options.history === 'replace') window.history.replaceState({ key }, '', url);
+    else if (options.history !== 'none') window.history.pushState({ key }, '', url);
+    if (options.scroll !== false) {
+      wantsScroll.current = true;
+      setScrollSignal((prev) => prev + 1);
+    }
+
+    /** Show a result, and remember the search when a person asked for it. */
+    function finish(search: FinishedSearch) {
+      finished.current.set(key, search);
+      setShown(search);
+      if (search.benchmark || search.exampleLabel) return;
+      setRecents((prev) => [query, ...prev.filter((item) => queryKey(item) !== queryKey(query))].slice(0, MAX_RECENTS));
+    }
+
+    const known = finished.current.get(key);
+    if (known) {
+      finish({ ...known, exampleLabel: options.exampleLabel });
+      setIsLoading(false);
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      // Fine-tuned BGE-VL behind the Hugging Face Space. No local fallback on error.
+      const res = await fetch('/api/hf-retrieve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          referenceIds: query.references.map((asset) => asset.id),
+          instruction: query.instruction,
+          mode,
+          topK: SEARCH_TOP_K,
+          customAssets: query.references,
+        }),
+        signal: controller.signal,
+      });
+      // Proxies and body-size errors answer with HTML, not JSON.
+      const data = (await res.json().catch(() => null)) as (RetrievalResponse & { error?: string }) | null;
+      if (controller.signal.aborted) return;
+      if (!res.ok || !data) throw new Error(data?.error || `The server answered with an error (${res.status}).`);
+
+      finish({ ...query, key, benchmark, response: data, exampleLabel: options.exampleLabel });
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setShown(null);
+      setError(err instanceof TypeError ? 'The server could not be reached. Check your connection.' : (err as Error).message);
+    } finally {
+      if (running.current === controller) {
+        running.current = null;
         setIsLoading(false);
       }
+    }
+  }, []);
+
+  function cancelSearch() {
+    running.current?.abort();
+    running.current = null;
+    setIsLoading(false);
+  }
+
+  /** Make the page match the address bar: on first load and on Back or Forward. */
+  const applyLocation = useCallback(
+    (isFirstLoad: boolean) => {
+      const target = parseUrl(window.location.search);
+      setView(target.view);
+      setDialog(null);
+      setDetail(null);
+      if (target.view !== 'search') return;
+
+      const key = (window.history.state as { key?: string } | null)?.key;
+      // Coming back from another tab must not throw away what the person was typing.
+      if (!isFirstLoad && key !== undefined && key === lastSearch.current.key) return;
+
+      const known = key === undefined ? undefined : finished.current.get(key);
+      if (known) {
+        running.current?.abort();
+        running.current = null;
+        lastSearch.current = { url: window.location.pathname + window.location.search, key: known.key };
+        setIsLoading(false);
+        setError(null);
+        setNotice(null);
+        setReferences(known.references);
+        setInstruction(known.instruction);
+        setShown(known);
+        return;
+      }
+
+      if (target.usedOwnPhoto) {
+        setReferences(target.references);
+        setInstruction(target.instruction);
+        setShown(null);
+        setNotice('This search used your own photo, which is not kept in the link. Add the photo again to repeat it.');
+        return;
+      }
+      if (modeForQuery(target.references.length, target.instruction)) {
+        void runSearch(
+          { references: target.references, instruction: target.instruction },
+          { history: 'replace', scroll: false }
+        );
+        return;
+      }
+      if (isFirstLoad) {
+        const preset = PRESET_QUERIES[0];
+        const photos = preset.referenceIds.map(resolveAsset).filter((asset): asset is GalleryAsset => asset !== null);
+        void runSearch(
+          { references: photos, instruction: preset.instruction },
+          { exampleLabel: preset.label, history: 'replace', scroll: false }
+        );
+        return;
+      }
+      setReferences([]);
+      setInstruction('');
+      setShown(null);
+      setError(null);
     },
-    [mode, referenceIds, instruction, customAssets]
+    [runSearch]
   );
 
-  // Hide the PinPoint EDA panel when the licensed dataset is not on the server.
+  useEffect(() => {
+    applyLocation(true);
+    const handlePopState = () => applyLocation(false);
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [applyLocation]);
+
+  const navigate = useCallback(
+    (next: View) => {
+      if (next !== view) {
+        const url = next === 'search' ? lastSearch.current.url : viewUrl(next);
+        window.history.pushState({ key: lastSearch.current.key }, '', url);
+        setView(next);
+      }
+      window.scrollTo({ top: 0 });
+    },
+    [view]
+  );
+
+  // Hide the dataset explorer when the licensed files are not on the server.
   useEffect(() => {
     let cancelled = false;
     fetch('/api/health')
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { ok?: boolean; pinpointData?: boolean } | null) => {
-        if (!cancelled && data?.ok) setPinpointAvailable(Boolean(data.pinpointData));
+        if (!cancelled) setPinpointAvailable(Boolean(data?.ok && data.pinpointData));
       })
       .catch(() => {
-        // Keep the EDA panel hidden when the health check fails.
+        if (!cancelled) setPinpointAvailable(false);
       });
     return () => {
       cancelled = true;
     };
   }, []);
 
-  // A benchmark can only be scored on targets the Space has indexed.
-  useEffect(() => {
-    if (!activeBenchmark || indexedIds) return;
-    let cancelled = false;
-    fetch('/api/hf-gallery')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { images?: Array<{ id: string }> } | null) => {
-        if (!cancelled && data?.images) setIndexedIds(new Set(data.images.map((image) => image.id)));
-      })
-      .catch(() => {
-        // Without the list, every target is treated as searchable.
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeBenchmark, indexedIds]);
-
-  // Run initial query on first mount so the Studio opens populated.
-  // The sketch pad always opens blank, so a restored Sketch mode starts from the text.
-  useEffect(() => {
-    void executeRetrieval(mode === 'sketch' ? { mode: 'text' } : undefined);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  function handleChangeReference(slot: ReferenceSlot, assetId: string | null) {
-    const nextRefs = nextReferenceIds(referenceIds, slot, assetId);
-    setReferenceIds(nextRefs);
-    // Text and Sketch mode do not show the slots, so move to a mode that uses the photo.
-    if (assetId !== null && (mode === 'text' || mode === 'sketch')) setMode('composed');
+  /** The next step after adding a photo is the text. Do not pop up a phone keyboard for it. */
+  function focusText() {
+    if (!window.matchMedia('(hover: hover)').matches) return;
+    window.setTimeout(() => textRef.current?.focus({ preventScroll: true }), 0);
   }
 
-  /** Use any asset as a reference, including a search result that is not in the local pool yet. */
-  function handleAssignAsset(slot: ReferenceSlot, asset: GalleryAsset) {
-    if (!gallery.some((item) => item.id === asset.id)) {
-      setCustomAssets((prev) => [...prev, { ...asset, title: `PinPoint ${asset.id.slice(0, 8)}`, isCustom: true }]);
-    }
-    handleChangeReference(slot, asset.id);
+  function applyToSearch(update: (prev: GalleryAsset[]) => GalleryAsset[]) {
+    setReferences(update);
+    setNotice(null);
+    setDialog(null);
+    navigate('search');
+    focusText();
   }
 
-  async function handleUploadReference(file: File, targetSlot?: ReferenceSlot) {
-    if (!file.type.startsWith('image/')) {
-      setError(`Unsupported file type for ${file.name}. Please upload PNG, JPG, or WebP images.`);
-      return;
-    }
-    setIsUploadingRef(true);
-    setError(null);
-    try {
-      const newAsset = await extractImageAssetFromFile(file);
-      const nextCustom = [...customAssets, newAsset];
-      setCustomAssets(nextCustom);
-
-      const resolvedSlot: ReferenceSlot = targetSlot ?? (referenceIds.length === 1 ? 1 : 0);
-      const nextRefs = nextReferenceIds(referenceIds, resolvedSlot, newAsset.id);
-      const nextMode: RetrievalMode = mode === 'text' ? 'composed' : mode;
-      setReferenceIds(nextRefs);
-      if (mode === 'text') setMode('composed');
-
-      await executeRetrieval({
-        referenceIds: nextRefs,
-        mode: nextMode,
-        customAssetsOverride: nextCustom,
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to upload reference image');
-    } finally {
-      setIsUploadingRef(false);
-    }
-  }
-
-  /** Search with the drawing alone. It never joins the photo slots or the gallery pool. */
-  async function handleSketchSearch(file: File) {
-    setIsUploadingRef(true);
-    setError(null);
-    try {
-      const sketch = await extractImageAssetFromFile(file);
-      await executeRetrieval({ mode: 'sketch', referenceIds: [sketch.id], customAssetsOverride: [sketch] });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to read the sketch');
-    } finally {
-      setIsUploadingRef(false);
-    }
-  }
-
-  function handleApplyPreset(preset: PresetQuery) {
-    setActiveBenchmark(null);
-    setReferenceIds(preset.referenceIds);
-    setInstruction(preset.instruction);
-    setMode(preset.mode);
-    void executeRetrieval({
-      referenceIds: preset.referenceIds,
-      instruction: preset.instruction,
-      mode: preset.mode,
-    });
-  }
-
-  const handleImportPinpointData = useCallback((importedQueries: BenchmarkQuery[], newAssets: GalleryAsset[]) => {
-    if (newAssets.length > 0) {
-      setCustomAssets((prev) => {
-        const seen = new Set([...CURATED_GALLERY, ...prev].map((a) => a.id));
-        const fresh = newAssets.filter((a) => !seen.has(a.id));
-        return fresh.length > 0 ? [...prev, ...fresh] : prev;
-      });
-    }
-    if (importedQueries.length > 0) {
-      setEdaQueries((prev) => {
-        const byId = new Map(prev.map((q) => [q.queryId, q]));
-        for (const q of importedQueries) {
-          byId.set(q.queryId, q);
-        }
-        return Array.from(byId.values());
-      });
-    }
-  }, []);
-
-  const handleTestPinpointQuery = useCallback(
-    (query: BenchmarkQuery, assets: GalleryAsset[]) => {
-      const mergedCustom = [...customAssets];
-      const seen = new Set([...CURATED_GALLERY, ...mergedCustom].map((a) => a.id));
-      for (const asset of assets) {
-        if (seen.has(asset.id)) continue;
-        seen.add(asset.id);
-        mergedCustom.push(asset);
+  const addPhotos = useCallback(
+    async (files: File[]) => {
+      const images = files.filter((file) => file.type.startsWith('image/'));
+      setDialog(null);
+      navigate('search');
+      if (images.length === 0) {
+        setNotice('That file is not a photo. Use a PNG, JPG or WebP image.');
+        return;
       }
-      setCustomAssets(mergedCustom);
-
-      const nextRefs = query.referenceIds.slice(0, 2);
-      setActiveBenchmark(query);
-      setReferenceIds(nextRefs);
-      setInstruction(query.instruction);
-      setMode('composed');
-      setTopKChoice(10);
-      setActiveTab('studio');
-      void executeRetrieval({
-        referenceIds: nextRefs,
-        instruction: query.instruction,
-        mode: 'composed',
-        customAssetsOverride: mergedCustom,
-      });
+      setIsAddingPhoto(true);
+      try {
+        const added = await Promise.all(images.slice(0, MAX_REFERENCES).map(extractImageAssetFromFile));
+        setCustomAssets((prev) => [...prev, ...added]);
+        setReferences((prev) => added.reduce(addReference, prev));
+        setNotice(images.length > MAX_REFERENCES ? 'A search can use two photos, so only the first two were added.' : null);
+      } catch {
+        setNotice('This photo could not be read. Try a PNG, JPG or WebP image.');
+      } finally {
+        setIsAddingPhoto(false);
+      }
     },
-    [customAssets, executeRetrieval]
+    [navigate]
   );
 
-  function handleTestBenchmarkInStudio(query: BenchmarkQuery) {
-    const nextRefs = query.referenceIds.slice(0, 2);
-    setActiveBenchmark(query);
-    setReferenceIds(nextRefs);
-    setInstruction(query.instruction);
-    setMode('composed');
-    setTopKChoice(10);
-    setActiveTab('studio');
-    void executeRetrieval({
-      referenceIds: nextRefs,
-      instruction: query.instruction,
-      mode: 'composed',
-    });
+  // Drop or paste a photo anywhere on the Search and Browse pages.
+  const acceptsPhotos = view === 'search' || view === 'browse';
+  const [isDragging, setIsDragging] = useState(false);
+  useEffect(() => {
+    if (!acceptsPhotos) return;
+    const hasFiles = (event: DragEvent) => Boolean(event.dataTransfer?.types.includes('Files'));
+    function handleDragOver(event: DragEvent) {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      setIsDragging(true);
+    }
+    function handleDragLeave(event: DragEvent) {
+      if (event.relatedTarget === null) setIsDragging(false);
+    }
+    function handleDrop(event: DragEvent) {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      setIsDragging(false);
+      void addPhotos(Array.from(event.dataTransfer?.files ?? []));
+    }
+    function handlePaste(event: ClipboardEvent) {
+      const files = Array.from(event.clipboardData?.files ?? []);
+      if (files.length === 0) return;
+      event.preventDefault();
+      void addPhotos(files);
+    }
+    window.addEventListener('dragover', handleDragOver);
+    window.addEventListener('dragleave', handleDragLeave);
+    window.addEventListener('drop', handleDrop);
+    window.addEventListener('paste', handlePaste);
+    return () => {
+      window.removeEventListener('dragover', handleDragOver);
+      window.removeEventListener('dragleave', handleDragLeave);
+      window.removeEventListener('drop', handleDrop);
+      window.removeEventListener('paste', handlePaste);
+      setIsDragging(false);
+    };
+  }, [acceptsPhotos, addPhotos]);
+
+  async function handleUseSketch(file: File, editing?: GalleryAsset) {
+    try {
+      const drawn = await extractImageAssetFromFile(file);
+      const sketch: GalleryAsset = { ...drawn, title: 'Your sketch', collection: SKETCH_COLLECTION };
+      applyToSearch((prev) => (editing ? replaceReference(prev, editing.id, sketch) : addReference(prev, sketch)));
+    } catch {
+      setDialog(null);
+      setNotice('The sketch could not be read. Please draw it again.');
+    }
   }
 
-  // Optional helper: rewrite the query text with a free LLM. Ranking stays with the retrieval engine.
-  async function improveQuery(text: string): Promise<{ instruction: string; model: string }> {
+  function clearSearch() {
+    cancelSearch();
+    setReferences([]);
+    setInstruction('');
+    setNotice(null);
+    setError(null);
+    setShown(null);
+    if (window.location.search) window.history.pushState({ key: '' }, '', '/');
+    lastSearch.current = { url: '/', key: '' };
+    focusText();
+  }
+
+  /** Optional helper: rewrite the text with a free LLM. The ranking still comes from BGE-VL. */
+  async function improveQuery(text: string): Promise<string> {
     const res = await fetch('/api/improve-query', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ instruction: text, mode }),
+      body: JSON.stringify({ instruction: text, mode: modeForQuery(references.length, text) ?? 'text' }),
     });
-    const data = (await res.json().catch(() => ({}))) as { instruction?: string; model?: string; error?: string };
-    if (!res.ok || !data.instruction) {
-      throw new Error(data.error || `Server responded with ${res.status}`);
+    const data = (await res.json().catch(() => ({}))) as { instruction?: string; error?: string };
+    if (!res.ok || !data.instruction) throw new Error(data.error || `The server answered with an error (${res.status}).`);
+    return data.instruction;
+  }
+
+  async function copyLink(asset: GalleryAsset) {
+    try {
+      await navigator.clipboard.writeText(originalUrl(asset) ?? '');
+      setToast('Link copied');
+    } catch {
+      setToast('Your browser blocked copying. Use Original instead.');
     }
-    return { instruction: data.instruction, model: data.model || 'LLM' };
   }
 
-  function handleAddAssets(added: GalleryAsset[]) {
-    setCustomAssets((prev) => [...prev, ...added]);
+  const actions: PhotoActions = {
+    isSaved: (asset) => savedIds.has(asset.id),
+    onToggleSave: (asset) => {
+      const wasSaved = savedIds.has(asset.id);
+      setSaved((prev) => (wasSaved ? prev.filter((item) => item.id !== asset.id) : [asset, ...prev]));
+      setToast(wasSaved ? 'Removed from saved' : 'Saved. Find it under Browse.');
+    },
+    onCopyLink: (asset) => void copyLink(asset),
+    onMoreLikeThis: (asset) => void runSearch({ references: [asset], instruction: '' }),
+    onDescribeChange: (asset) => {
+      setInstruction('');
+      applyToSearch(() => [asset]);
+    },
+    onAddToSearch: (asset) => applyToSearch((prev) => addReference(prev, asset)),
+  };
+
+  function runPreset(preset: PresetQuery) {
+    const photos = preset.referenceIds.map(resolveAsset).filter((asset): asset is GalleryAsset => asset !== null);
+    void runSearch({ references: photos, instruction: preset.instruction });
   }
 
-  function handleRemoveCustomAsset(assetId: string) {
-    setCustomAssets((prev) => prev.filter((a) => a.id !== assetId));
-    setReferenceIds((prev) => prev.filter((id) => id !== assetId));
-  }
+  const addAssets = useCallback((assets: GalleryAsset[]) => {
+    setCustomAssets((prev) => {
+      const known = new Set([...CURATED_GALLERY, ...prev].map((asset) => asset.id));
+      const fresh = assets.filter((asset) => !known.has(asset.id));
+      return fresh.length > 0 ? [...prev, ...fresh] : prev;
+    });
+  }, []);
 
-  function handleAssignFromGallery(slot: ReferenceSlot, assetId: string) {
-    handleChangeReference(slot, assetId);
-    setActiveTab('studio');
+  const handleImportPinpointData = useCallback(
+    (queries: BenchmarkQuery[], assets: GalleryAsset[]) => {
+      addAssets(assets);
+      if (queries.length === 0) return;
+      setEdaQueries((prev) => Array.from(new Map([...prev, ...queries].map((query) => [query.queryId, query])).values()));
+    },
+    [addAssets]
+  );
+
+  const testBenchmark = useCallback(
+    (query: BenchmarkQuery, extraAssets: GalleryAsset[] = []) => {
+      addAssets(extraAssets);
+      const byId = new Map([...extraAssets, ...gallery].map((asset) => [asset.id, asset]));
+      const photos = query.referenceIds
+        .slice(0, MAX_REFERENCES)
+        .map((id) => byId.get(id))
+        .filter((asset): asset is GalleryAsset => asset !== undefined);
+      void runSearch({ references: photos, instruction: query.instruction }, { benchmark: query });
+    },
+    [addAssets, gallery, runSearch]
+  );
+
+  function inspectOne(asset: GalleryAsset) {
+    setDetail({ items: [{ asset }], index: 0, isResult: false });
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#F6F6F8] text-[#111114] transition-colors duration-150 dark:bg-[#0A0A0C] dark:text-[#F4F4F6]">
+    <div className="flex min-h-screen flex-col bg-page text-ink">
       <TopBar
-        activeTab={activeTab}
+        view={view}
         theme={theme}
-        onSelectTab={setActiveTab}
+        showDataset={pinpointAvailable === true}
+        onNavigate={navigate}
         onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-        onTriggerUpload={() => setActiveTab('gallery')}
-        hiddenTabs={pinpointAvailable ? [] : ['eda']}
       />
 
-      <main key={activeTab} className="flex-1 animate-fade-in">
-        {activeTab === 'studio' && (
-          <StudioView
-            gallery={gallery}
-            presets={PRESET_QUERIES}
-            referenceIds={referenceIds}
-            instruction={instruction}
-            mode={mode}
-            results={results}
-            isLoading={isLoading}
-            isUploadingRef={isUploadingRef}
+      <main key={view} className="flex-1 animate-fade-in">
+        {view === 'search' && (
+          <SearchView
+            composer={{
+              references,
+              instruction,
+              isLoading,
+              isAddingPhoto,
+              notice,
+              textRef,
+              onChangeInstruction: setInstruction,
+              onAddPhoto: () => setDialog({ type: 'picker' }),
+              onRemovePhoto: (id) => setReferences((prev) => prev.filter((asset) => asset.id !== id)),
+              onEditSketch: (asset) => setDialog({ type: 'sketch', editing: asset }),
+              onSearch: () => void runSearch({ references, instruction }),
+              onCancel: cancelSearch,
+              onClear: clearSearch,
+              onImproveQuery: improveQuery,
+            }}
+            shown={shown}
             error={error}
-            onChangeReference={handleChangeReference}
-            onUploadReference={handleUploadReference}
-            onUseAsReference={handleAssignAsset}
-            onSketchSearch={handleSketchSearch}
-            onChangeInstruction={setInstruction}
-            onChangeMode={setMode}
-            onApplyPreset={handleApplyPreset}
-            onRunRetrieve={(overrides) => void executeRetrieval(overrides)}
-            onImproveQuery={improveQuery}
-            onInspectMatch={(match) => {
-              setInspectedAsset(match.asset);
-              setInspectedMatch(match);
-            }}
-            activeBenchmark={activeBenchmark}
-            onClearBenchmark={() => setActiveBenchmark(null)}
+            scrollSignal={scrollSignal}
+            wantsScroll={wantsScroll}
+            presets={PRESET_QUERIES}
+            samples={galleryById}
+            recents={recents}
+            actions={actions}
             indexedIds={indexedIds}
-            topKChoice={topKChoice}
-            onChangeTopKChoice={setTopKChoice}
+            onRunPreset={runPreset}
+            onRunRecent={(recent) => void runSearch(recent)}
+            onClearRecents={() => setRecents([])}
+            onInspectResult={(matches, index) =>
+              setDetail({
+                items: matches.map((match) => ({ asset: match.asset, score: match.fusedScore })),
+                index,
+                isResult: true,
+              })
+            }
+            onInspectAsset={inspectOne}
+            onClearBenchmark={() => setShown((prev) => prev && { ...prev, benchmark: null })}
           />
         )}
 
-        {activeTab === 'eda' && pinpointAvailable && (
-          <EdaView
-            gallery={gallery}
-            onImportPinpointData={handleImportPinpointData}
-            onTestQueryInStudio={handleTestPinpointQuery}
-            onInspectAsset={(asset) => {
-              setInspectedAsset(asset);
-              setInspectedMatch(null);
+        {view === 'browse' && (
+          <BrowseView
+            source={browseSource}
+            onChangeSource={setBrowseSource}
+            space={space}
+            samples={samples}
+            uploads={uploads}
+            saved={saved}
+            actions={actions}
+            onRetrySpace={() => void loadSpace()}
+            onAddPhotos={(files) => void addPhotos(files)}
+            onAddAssets={addAssets}
+            onRemoveUpload={(id) => {
+              setCustomAssets((prev) => prev.filter((asset) => asset.id !== id));
+              setReferences((prev) => prev.filter((asset) => asset.id !== id));
             }}
+            onInspect={(assets, index) => setDetail({ items: assets.map((asset) => ({ asset })), index, isResult: false })}
           />
         )}
 
-        {activeTab === 'gallery' && (
-          <GalleryView
-            gallery={gallery}
-            referenceIds={referenceIds}
-            onAddAssets={handleAddAssets}
-            onRemoveCustomAsset={handleRemoveCustomAsset}
-            onInspectAsset={(asset) => {
-              setInspectedAsset(asset);
-              setInspectedMatch(null);
-            }}
-            onAssignReference={handleAssignFromGallery}
-          />
-        )}
+        {view === 'eda' &&
+          (pinpointAvailable ? (
+            <EdaView
+              gallery={gallery}
+              onImportPinpointData={handleImportPinpointData}
+              onTestQueryInStudio={testBenchmark}
+              onInspectAsset={inspectOne}
+            />
+          ) : (
+            pinpointAvailable === false && (
+              <p className="px-6 py-20 text-center text-sm text-muted">The PinPoint dataset files are not on this server.</p>
+            )
+          ))}
 
-        {activeTab === 'benchmarks' && (
+        {view === 'benchmarks' && (
           <BenchmarksView
             gallery={gallery}
             queries={edaQueries}
-            onTestInStudio={(q) => handleTestBenchmarkInStudio(q)}
-            onInspectAsset={(asset) => {
-              setInspectedAsset(asset);
-              setInspectedMatch(null);
-            }}
+            onTestInStudio={(query) => testBenchmark(query)}
+            onInspectAsset={inspectOne}
           />
         )}
 
-        {activeTab === 'pipeline' && (
-          <PipelineView gallery={gallery} />
-        )}
+        {view === 'pipeline' && <PipelineView gallery={gallery} />}
       </main>
 
-      <footer className="border-t border-[#E0E0E7] py-6 dark:border-[#24242C]">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-6 text-xs text-[#686875] dark:text-[#71717A]">
-          <span>Photo Asset Finder · Composed Image Retrieval</span>
-          <span>Retrieve · Rerank · Score Fusion</span>
+      <footer className="border-t border-line py-6">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 text-xs text-muted md:px-6">
+          <span>Photo Asset Finder searches photos from the PinPoint dataset.</span>
+          <span>Photos belong to their owners.</span>
         </div>
       </footer>
 
-      <LightboxModal
-        asset={inspectedAsset}
-        match={inspectedMatch}
-        referenceIds={referenceIds}
-        onClose={() => {
-          setInspectedAsset(null);
-          setInspectedMatch(null);
-        }}
-        onAssignReference={(asset, slot) => handleAssignAsset(slot, asset)}
-      />
+      {dialog?.type === 'picker' && (
+        <PhotoPicker
+          space={space}
+          samples={samples}
+          saved={saved}
+          uploads={uploads}
+          selectedIds={references.map((asset) => asset.id)}
+          onRetrySpace={() => void loadSpace()}
+          onPick={(asset) => applyToSearch((prev) => addReference(prev, asset))}
+          onUpload={(files) => void addPhotos(files)}
+          onDraw={() => setDialog({ type: 'sketch' })}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.type === 'sketch' && (
+        <SketchDialog
+          initialImage={dialog.editing?.imageUrl}
+          onUse={(file) => void handleUseSketch(file, dialog.editing)}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {detail && (
+        <PhotoDetail
+          items={detail.items}
+          index={detail.index}
+          isResult={detail.isResult}
+          canAddToSearch={references.length === 1 && references[0].id !== detail.items[detail.index].asset.id}
+          actions={actions}
+          onChangeIndex={(index) => setDetail((prev) => prev && { ...prev, index })}
+          onClose={() => setDetail(null)}
+        />
+      )}
+
+      {isDragging && (
+        <TopLayer className="inset-3 m-0 rounded-2xl border-2! border-dashed border-accent bg-page/90! text-xl font-semibold text-ink">
+          Drop your photo to search with it
+        </TopLayer>
+      )}
+      {toast && (
+        <TopLayer key={toast} className="inset-x-4 top-auto bottom-6 m-0 bg-transparent">
+          <span className="animate-fade-in rounded-lg bg-ink px-4 py-2.5 text-sm font-medium text-page shadow-lg">{toast}</span>
+        </TopLayer>
+      )}
     </div>
   );
 }

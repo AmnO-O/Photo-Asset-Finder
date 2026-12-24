@@ -60,7 +60,7 @@ Status codes: `400` bad request body or invalid URL, `500` PinPoint dataset erro
 
 ### GET /api/health
 
-Reports the engine state. The UI uses `pinpointData` to show or hide the EDA tab.
+Reports the engine state. The UI uses `pinpointData` to show or hide the Dataset page.
 
 ```json
 {
@@ -75,7 +75,7 @@ Reports the engine state. The UI uses `pinpointData` to show or hide the EDA tab
 
 - `galleryCount` is the size of `CURATED_GALLERY` (10 curated images + 8 PinPoint samples).
 - `pinpointData` is true only when a licensed file exists in `data/pinpoint-dataset/`.
-- `llmConfigured` is true when `LLM_API_KEY` is set for the optional `Improve query` helper.
+- `llmConfigured` is true when `LLM_API_KEY` is set for the optional `Improve text` helper.
 
 ### GET /api/assets
 
@@ -87,17 +87,25 @@ Returns the 18 built-in curated assets.
 
 ### GET /api/hf-gallery
 
-Returns the list of the 2,000-image BGE-VL Space gallery: ids (PinPoint image
+Returns the list of the 2,037 images in the BGE-VL Space gallery: ids (PinPoint image
 signatures) and public Pinterest image URLs. Read from
 `hf-space/gallery/gallery.json`, cached in memory. No image files are served
-from the repo. The Gallery tab calls this only after the user opens the
-"BGE-VL Space gallery" view.
+from the repo. The UI calls this only when it needs the list: in Browse, in the
+photo picker, and to score a benchmark query.
 
 ```json
-{ "source": "huggingface-space", "count": 2000, "images": [{ "id": "<signature>", "url": "https://i.pinimg.com/736x/aa/bb/cc/<signature>.jpg" }] }
+{ "source": "huggingface-space", "count": 2037, "images": [{ "id": "<signature>", "url": "https://i.pinimg.com/736x/aa/bb/cc/<signature>.jpg" }] }
 ```
 
 Errors: `404` when `gallery.json` is missing on the server.
+
+### GET /api/photos/:id
+
+Downloads one gallery photo as an attachment. `:id` is a PinPoint signature. The
+image host sends no CORS headers, so the browser cannot save the file directly.
+Only photos listed in `gallery.json` are served.
+
+Errors: `404` for an id outside the gallery; `502` when the image host fails.
 
 ### GET /api/pinpoint-assets
 
@@ -227,7 +235,7 @@ Request body:
 - `customAssets` only needs the assets named in `referenceIds`. The body limit is 12 MB.
 
 Response (`200`): a `RetrievalResponse` with `"source": "huggingface-space"`,
-`galleryCount` (read from the Space summary: 2,000 for the current built gallery),
+`galleryCount` (read from the Space summary: 2,037 for the current built gallery),
 `latencyMs` (includes network and Space wake-up),
 and one match per returned card. Each synthetic asset uses the PinPoint signature as
 its id, so it matches benchmark ground truth ids, and has the remote image URL. Scores are the model's cosine similarity.
@@ -240,7 +248,7 @@ endpoint fails.
 
 ### POST /api/improve-query
 
-Optional helper for the Studio's **Improve query** button. It asks an LLM to
+Optional helper for the **Improve text** button on the Search page. It asks an LLM to
 rewrite a short instruction into one clearer sentence. It never changes the
 ranking: the search still runs on BGE-VL (HF Space) or the built-in engine.
 
@@ -312,7 +320,7 @@ Response (`200`) is an `EvaluationSummary`:
 ```
 
 `perQuery` has one entry per benchmark query. Metrics are averaged over all queries
-(`mAP@K` and `Hit@K` for K = 1, 3, 5, 10). The Studio Benchmarks panel calls the same
+(`mAP@K` and `Hit@K` for K = 1, 3, 5, 10). The Benchmarks page calls the same
 code directly in the browser, so it gives the same numbers.
 
 ---

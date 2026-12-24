@@ -1,5 +1,6 @@
 import type { GalleryAsset } from '../core/types';
 import { POOLER_DIM } from '../core/retrieval';
+import { UPLOAD_COLLECTION } from './photoActions';
 
 /** The model resizes to a few hundred pixels, so larger uploads only slow the request down. */
 const MAX_UPLOAD_SIDE = 1280;
@@ -132,7 +133,7 @@ export async function extractImageAssetFromFile(file: File): Promise<GalleryAsse
   return {
     id: `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     title: cleanName,
-    collection: 'Uploaded Session',
+    collection: UPLOAD_COLLECTION,
     year: String(new Date().getFullYear()),
     medium: `User Upload · ${file.type.replace('image/', '').toUpperCase() || 'IMG'}`,
     dimensions: `${img.naturalWidth} × ${img.naturalHeight}`,

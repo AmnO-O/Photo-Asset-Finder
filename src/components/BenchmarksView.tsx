@@ -92,7 +92,7 @@ export function BenchmarksView({
             CIRR &amp; PinPoint Evaluation Benchmarks
           </h1>
           <p className="mt-1.5 max-w-2xl text-sm text-[#686875] dark:text-[#9CA3AF]">
-            Inspect Ground Truth targets alongside Top-{topKCutoff} retrieved images for every case across the full gallery.
+            Inspect Ground Truth targets alongside Top-{topKCutoff} retrieved images for every case, ranked among the sample images.
           </p>
         </div>
 
@@ -189,6 +189,11 @@ export function BenchmarksView({
         </div>
       </div>
 
+      <p className="rounded-xl border border-accent/50 bg-accent/10 px-4 py-3 text-sm">
+        <strong>These are not BGE-VL scores.</strong> They come from the small demo engine in your browser, which ranks{' '}
+        {gallery.length} sample images. Use “Try in Search” to run a case on the real model and its full gallery.
+      </p>
+
       {/* 4-Column KPI Strip */}
       <div className="grid grid-cols-1 divide-y divide-[#E0E0E7] border border-[#E0E0E7] bg-white sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4 dark:divide-[#24242C] dark:border-[#24242C] dark:bg-[#131317]">
         {kpiCards.map((kpi) => (
@@ -197,7 +202,7 @@ export function BenchmarksView({
             <p className="mt-2 font-mono text-3xl font-semibold tabular-nums text-[#111114] dark:text-[#F4F4F6]">
               {kpi.value}
             </p>
-            <p className="mt-1 text-xs text-[#7A7A88] dark:text-[#71717A]">{kpi.sub}</p>
+            <p className="mt-1 text-xs text-[#686875] dark:text-[#9CA3AF]">{kpi.sub}</p>
           </div>
         ))}
       </div>
@@ -247,7 +252,7 @@ export function BenchmarksView({
                     type="button"
                     onClick={() => toggleRow(row.queryId)}
                     aria-expanded={isExpanded}
-                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                    className="flex min-w-0 flex-1 basis-full flex-wrap items-center gap-x-3 gap-y-1 text-left sm:basis-0 sm:flex-nowrap"
                   >
                     {isExpanded ? (
                       <ChevronDown className="h-4 w-4 shrink-0 text-[#686875] dark:text-[#9CA3AF]" aria-hidden="true" />
@@ -265,7 +270,7 @@ export function BenchmarksView({
                     </span>
                   </button>
 
-                  <div className="flex shrink-0 items-center gap-4 font-mono text-xs tabular-nums">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-xs tabular-nums sm:shrink-0">
                     <span
                       className={
                         hitsInK > 0
@@ -285,7 +290,7 @@ export function BenchmarksView({
                         onClick={() => onTestInStudio(sourceQuery)}
                         className="font-sans font-medium text-[#9A6700] underline underline-offset-4 transition-colors hover:text-[#111114] dark:text-[#F2B705] dark:hover:text-[#F4F4F6]"
                       >
-                        Test in Studio
+                        Try in Search
                       </button>
                     )}
                   </div>
@@ -327,7 +332,7 @@ export function BenchmarksView({
                             Ground Truth Positives ({row.positiveRanks.length})
                           </p>
                           <span className="font-mono text-[11px] text-[#686875] dark:text-[#9CA3AF]">
-                            Full gallery rank per target
+                            Rank among the samples
                           </span>
                         </div>
                         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">

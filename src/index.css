@@ -5,6 +5,27 @@
   --font-display: "Outfit", system-ui, sans-serif;
   --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --color-page: #f6f6f8;
+  --color-surface: #ffffff;
+  --color-sunken: #ededf2;
+  --color-line: #dcdce4;
+  --color-ink: #111114;
+  --color-muted: #5f5f6b;
+  --color-accent: #f2b705;
+  --color-accent-strong: #e5ac04;
+  --color-accent-ink: #855800;
+}
+
+.dark {
+  --color-page: #0a0a0c;
+  --color-surface: #131317;
+  --color-sunken: #1c1c22;
+  --color-line: #2a2a33;
+  --color-ink: #f4f4f6;
+  --color-muted: #a1a1aa;
+  --color-accent-strong: #facc15;
+  --color-accent-ink: #f2b705;
 }
 
 @layer base {
@@ -66,16 +87,12 @@
 
   .micro-label {
     font-family: var(--font-mono);
-    font-size: 10px;
+    font-size: 11px;
     line-height: 1.4;
     font-weight: 600;
-    letter-spacing: 0.16em;
+    letter-spacing: 0.12em;
     text-transform: uppercase;
-    color: #8a8a96;
-  }
-
-  .dark .micro-label {
-    color: #71717a;
+    color: var(--color-muted);
   }
 
   .field {
@@ -93,7 +110,7 @@
   }
 
   .field::placeholder {
-    color: #7a7a88;
+    color: #686875;
   }
 
   .field:hover:not(:focus) {
@@ -113,7 +130,7 @@
   }
 
   .dark .field::placeholder {
-    color: #71717a;
+    color: #9ca3af;
   }
 
   .dark .field:hover:not(:focus) {
@@ -161,11 +178,121 @@
   }
 
   .chip-active,
-  .chip-active:hover {
+  .chip-active:hover,
+  .dark .chip-active,
+  .dark .chip-active:hover {
     background-color: #f2b705;
     border-color: #f2b705;
     color: #0a0a0c;
     font-weight: 600;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.5rem;
+    border-radius: 10px;
+    border: 1px solid var(--color-line);
+    background-color: var(--color-surface);
+    padding: 0.5rem 0.9rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    white-space: nowrap;
+    color: var(--color-ink);
+    transition:
+      border-color 0.15s ease,
+      background-color 0.15s ease;
+  }
+
+  .btn:hover:not(:disabled) {
+    border-color: var(--color-accent-ink);
+  }
+
+  .btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+
+  .btn-primary {
+    border-color: var(--color-accent);
+    background-color: var(--color-accent);
+    color: #0a0a0c;
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    border-color: var(--color-accent-strong);
+    background-color: var(--color-accent-strong);
+  }
+
+  .link {
+    color: var(--color-muted);
+    font-weight: 500;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+
+  .link:hover {
+    color: var(--color-ink);
+  }
+
+  :is(.btn, .chip, .link):focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  /* Photo actions sit under the image on touch screens and appear over it on hover. */
+  .photo-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    margin-top: 0.375rem;
+  }
+
+  .photo-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    min-width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 8px;
+    background-color: var(--color-sunken);
+    font-size: 0.75rem;
+    font-weight: 600;
+    white-space: nowrap;
+    color: var(--color-ink);
+  }
+
+  .photo-action:hover {
+    background-color: var(--color-accent);
+    color: #0a0a0c;
+  }
+
+  .photo-action:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  @media (hover: hover) {
+    .photo-actions {
+      position: absolute;
+      inset: auto 0.5rem 0.5rem;
+      margin-top: 0;
+      opacity: 0;
+      transition: opacity 0.15s ease;
+    }
+
+    .group:hover .photo-actions,
+    .group:focus-within .photo-actions {
+      opacity: 1;
+    }
+
+    .photo-action {
+      background-color: rgba(10, 10, 12, 0.82);
+      color: #ffffff;
+    }
   }
 
   .segmented {
