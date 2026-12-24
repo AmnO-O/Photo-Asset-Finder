@@ -747,7 +747,7 @@ async function startServer() {
       const matches: RankedMatch[] = cards.map((card, index) => {
         const shortId = card.id.slice(0, 8);
         const asset: GalleryAsset = {
-          id: `hf:${card.id}`,
+          id: card.id,
           title: `BGE-VL match ${index + 1} (${shortId})`,
           collection: 'Hugging Face Space gallery',
           year: '2026',

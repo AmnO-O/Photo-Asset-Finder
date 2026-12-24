@@ -3,6 +3,7 @@ import { Upload, Trash2, Plus, Link2 } from 'lucide-react';
 import type { GalleryAsset } from '../core/types';
 import { parsePinpointAnnotationsJson } from '../core/eda';
 import { AssetVisual } from './AssetVisual';
+import { canBeReference } from '../core/references';
 import { extractImageAssetFromFile } from '../utils/imageFeatures';
 
 interface GalleryViewProps {
@@ -387,22 +388,26 @@ export function GalleryView({
                         {asset.collection} <span aria-hidden="true">·</span> {asset.dimensions}
                       </p>
                       <div className="flex items-center justify-between pt-1 text-xs">
-                        <div className="flex items-center gap-3">
-                          <button
-                            type="button"
-                            onClick={() => onAssignReference(0, asset.id)}
-                            className="text-[#52525E] transition-colors hover:text-[#9A6700] dark:text-[#9CA3AF] dark:hover:text-[#F2B705]"
-                          >
-                            Use in Slot 1
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onAssignReference(1, asset.id)}
-                            className="text-[#52525E] transition-colors hover:text-[#9A6700] dark:text-[#9CA3AF] dark:hover:text-[#F2B705]"
-                          >
-                            Slot 2
-                          </button>
-                        </div>
+                        {canBeReference(asset) ? (
+                          <div className="flex items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() => onAssignReference(0, asset.id)}
+                              className="text-[#52525E] transition-colors hover:text-[#9A6700] dark:text-[#9CA3AF] dark:hover:text-[#F2B705]"
+                            >
+                              Use in Slot 1
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onAssignReference(1, asset.id)}
+                              className="text-[#52525E] transition-colors hover:text-[#9A6700] dark:text-[#9CA3AF] dark:hover:text-[#F2B705]"
+                            >
+                              Slot 2
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-[#686875] dark:text-[#9CA3AF]">Drawing, not usable as a reference</span>
+                        )}
                         {asset.isCustom && (
                           <button
                             type="button"

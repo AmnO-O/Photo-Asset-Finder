@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, Play } from 'lucide-react';
 import type { BenchmarkQuery, FusionPolicy, GalleryAsset } from '../core/types';
 import { runBenchmarkSuite } from '../core/evaluate';
 import { AssetVisual } from './AssetVisual';
+import { canBeReference } from '../core/references';
 
 interface BenchmarksViewProps {
   gallery: GalleryAsset[];
@@ -229,6 +230,10 @@ export function BenchmarksView({
           {summary.perQuery.map((row) => {
             const sourceQuery = scopedQueries.find((q) => q.queryId === row.queryId);
             const isExpanded = expandedIds.has(row.queryId);
+            const hasPhotoRefs = row.referenceIds.every((id) => {
+              const asset = assetMap.get(id);
+              return asset !== undefined && canBeReference(asset);
+            });
             const posSet = new Set(row.positiveIds);
             const negSet = new Set(row.negativeIds);
             const topKSliced = row.rankedIds.slice(0, topKCutoff);
@@ -271,7 +276,10 @@ export function BenchmarksView({
                       GT {hitsInK}/{row.positiveIds.length} in Top {topKCutoff}
                     </span>
                     <span className="text-[#686875] dark:text-[#9CA3AF]">MRR {row.reciprocalRank.toFixed(2)}</span>
-                    {onTestInStudio && sourceQuery && (
+                    {onTestInStudio && sourceQuery && !hasPhotoRefs && (
+                      <span className="font-sans text-[#686875] dark:text-[#9CA3AF]">Reference has no photo</span>
+                    )}
+                    {onTestInStudio && sourceQuery && hasPhotoRefs && (
                       <button
                         type="button"
                         onClick={() => onTestInStudio(sourceQuery)}
