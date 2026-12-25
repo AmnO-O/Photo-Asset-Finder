@@ -57,6 +57,8 @@ OTHER_NAME = {
 }
 # Subjects of the gallery that Quick, Draw! does not have.
 WORDS_ONLY = ["dress", "skirt", "boot", "high heel", "ring", "person", "heart", "mirror", "curtain"]
+# Quick, Draw! category -> word
+WORD_OF = {**{name.strip(): name.strip() for name in SAME_NAME.replace("\n", " ").split(",")}, **OTHER_NAME}
 
 
 def fetch_drawings(category: str, count: int) -> list:
@@ -92,6 +94,16 @@ def render(strokes, rng: random.Random, size: int = 512) -> Image.Image:
     return crop_to_ink(image)
 
 
+def encode_images(model, images: list, batch_size: int) -> np.ndarray:
+    vectors = []
+    for start in range(0, len(images), batch_size):
+        batch = images[start : start + batch_size]
+        pixels = model.processor(images=batch, return_tensors="pt")["pixel_values"].to(model.device)
+        vectors.append(unit(model.backbone.get_image_features(pixel_values=pixels).float().cpu().numpy()))
+        print(f"  encoded {start + len(batch)}/{len(images)}", flush=True)
+    return np.concatenate(vectors)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--checkpoint", required=True, help="Path to retriever.pt")
@@ -101,9 +113,8 @@ def main():
     parser.add_argument("--out", default=str(ROOT / "gallery" / "sketch.npz"))
     args = parser.parse_args()
 
-    names = [name.strip() for name in SAME_NAME.replace("\n", " ").split(",")]
-    words = sorted({*names, *OTHER_NAME.values(), *WORDS_ONLY})
-    categories = sorted({*names, *OTHER_NAME})
+    words = sorted({*WORD_OF.values(), *WORDS_ONLY})
+    categories = sorted(WORD_OF)
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
         found = list(executor.map(lambda name: fetch_drawings(name, args.per_word), categories))
     rng = random.Random(42)
@@ -113,12 +124,7 @@ def main():
     # Many CPUs are very slow with the half precision that the checkpoint uses.
     model = load_models(Path(args.checkpoint), resolve_devices(args.device, 1))[0].float()
     with torch.inference_mode():
-        vectors = []
-        for start in range(0, len(images), args.batch_size):
-            batch = images[start : start + args.batch_size]
-            pixels = model.processor(images=batch, return_tensors="pt")["pixel_values"].to(model.device)
-            vectors.append(unit(model.backbone.get_image_features(pixel_values=pixels).float().cpu().numpy()))
-            print(f"  encoded {start + len(batch)}/{len(images)}", flush=True)
+        vectors = encode_images(model, images, args.batch_size)
         captions = np.stack(
             [
                 model.encode_query(None, model.tokens([caption.format(word) for word in words]), mode="text").float().cpu().numpy()
@@ -127,7 +133,7 @@ def main():
         )
     np.savez_compressed(
         args.out,
-        style=np.concatenate(vectors).mean(axis=0).astype(np.float32),
+        style=vectors.mean(axis=0).astype(np.float32),
         text_mean=captions[-1].mean(axis=0).astype(np.float32),  # searches start with "a photo of"
         words=np.array(words),
         word_vectors=unit(sum(unit(group - group.mean(axis=0)) for group in captions)).astype(np.float32),
