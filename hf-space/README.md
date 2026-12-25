@@ -27,6 +27,7 @@ index.
   on their public CDN URLs; no licensed image files are stored in this Space.
 - **Modes:** `composed` (reference images + text), `image` (reference images
   only), `text` (text only).
+- **Sketches:** a reference image can be marked as a drawing. See "Sketch search" below.
 
 ## Files
 
@@ -44,6 +45,8 @@ index.
   python hf-space/build_index.py
   ```
 
+- `build_sketch.py` - builds `gallery/sketch.npz` for the sketch search.
+- `src/sketch.py` - the sketch search. It needs only NumPy and Pillow.
 - `upload_space.py` - uploads the checkpoint to the model repo (created on the
   first run), uploads this folder into the existing Space, and sets the
   `USE_ZEROGPU=0` and `MODEL_REPO` variables (needs `HF_TOKEN` with write
@@ -52,6 +55,27 @@ index.
   on CPU through the API needs a PRO plan (HTTP 402), while ZeroGPU is free.
 - `src/models/` - copies of `BGERetriever` and `MultiImageFusion` from the
   project.
+
+## Sketch search
+
+The model puts every line drawing in one corner of its space, whatever it shows.
+A plain search with a drawing therefore returns the doodles of the gallery. For a
+query with a drawing, `src/sketch.py`:
+
+1. crops the drawing to its lines,
+2. subtracts the average drawing (`style`) from it, and the average photo and the
+   average caption from the photos and the words,
+3. adds the words with weight `TEXT_WEIGHT`, and ranks the gallery by cosine similarity,
+4. compares the drawing with a list of words for "Looks like" (`data-guesses`).
+
+The model and `index.faiss` do not change, and queries without a drawing never use
+this code. The averages come from human drawings of Google's Quick, Draw! dataset
+(CC BY 4.0). Only the numbers are stored, no drawings. Rebuild them after a new
+checkpoint:
+
+```bash
+python hf-space/build_sketch.py --checkpoint path/to/retriever.pt
+```
 
 ## Diverse gallery (2,000 images: 37 sample + 1,963 extra PinPoint images)
 

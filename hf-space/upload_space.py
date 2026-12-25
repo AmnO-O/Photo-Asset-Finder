@@ -103,6 +103,7 @@ def main():
             ".venv",
             "upload_space.py",
             "build_index.py",
+            "build_sketch.py",
         ],
     )
     api.add_space_variable(repo_id, key="USE_ZEROGPU", value="1" if args.zerogpu else "0")
