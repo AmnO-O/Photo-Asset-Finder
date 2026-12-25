@@ -284,8 +284,8 @@ CSS = """
 with gr.Blocks(title="Photo Asset Finder - Composed Image Retrieval") as demo:
     gr.Markdown(
         "# Photo Asset Finder: composed image retrieval\n"
-        "Fine-tuned **BAAI/BGE-VL-large** (CIRR validation: Recall@1 0.426, Recall@5 0.734, Recall@10 0.826) "
-        "with a **FAISS** flat inner-product index over 37 gallery images from the PinPoint sample set. "
+        "**BAAI/BGE-VL-large** with a short fine-tuning on CIRR, and a **FAISS** flat inner-product index "
+        f"over {len(GALLERY['images']):,} PinPoint images. "
         "Give one or two reference images plus a text instruction that says what to change. "
         "Pick an example query to load its reference image and instruction, or upload your own."
     )

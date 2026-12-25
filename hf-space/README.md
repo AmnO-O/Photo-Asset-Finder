@@ -20,10 +20,13 @@ index.
   fine-tuned on CIRR (projection-only training, 100 steps). The 1.7 GB checkpoint
   lives in the model repo set by the `MODEL_REPO` variable
   (`<owner>/photo-asset-finder-model`, file `retriever.pt`) because a free Space is
-  limited to 1 GB of repo storage, and `app.py` downloads it on first use. This is the checkpoint that scored Recall@1 0.426,
-  Recall@5 0.734 and Recall@10 0.826 on the 4,181-query CIRR validation set.
-- **Search:** `faiss.IndexFlatIP` over 2,000 gallery images (768-d, unit length):
-  the 37 PinPoint sample images plus 1,963 random PinPoint images. Images stay
+  limited to 1 GB of repo storage, and `app.py` downloads it on first use.
+- **Accuracy:** the published model, before this training, scored Recall@1 0.426,
+  Recall@5 0.734 and Recall@10 0.826 on the 4,181-query CIRR validation set. The
+  fine-tuned checkpoint has not been scored on it. The training changed its two
+  projection layers by only 0.5% and 0.7%.
+- **Search:** `faiss.IndexFlatIP` over 2,037 gallery images (768-d, unit length):
+  the 37 PinPoint sample images plus 2,000 random PinPoint images. Images stay
   on their public CDN URLs; no licensed image files are stored in this Space.
 - **Modes:** `composed` (reference images + text), `image` (reference images
   only), `text` (text only).
