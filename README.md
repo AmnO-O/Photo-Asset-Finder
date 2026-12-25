@@ -4,7 +4,9 @@ Composed Image Retrieval (CIR) system built around a modular **Retrieve → Rera
 
 Live demo: https://photo-asset-finder.onrender.com/
 
-![The sketch panel beside its results: a drawing of a shoe finds photos of shoes](report/images/sketch-search.jpg)
+[![Demo: a drawing of a cat finds cats, and one click corrects a drawing of a shoe](docs/demo/demo.gif)](docs/demo/demo.mp4)
+
+[Watch the full demo](docs/demo/demo.mp4) (1 min 41 s, with sound).
 
 - **Draw it:** the photos change after every stroke. If the app misreads the drawing, one click on the right word corrects it.
 - **Describe it:** search with a few words.
@@ -72,7 +74,7 @@ flowchart LR
 
 ### Stage 1: BGE-VL Retriever & Vectorized Search (`ml/retriever.py`, `training/train_stage1.py`)
 - **Query Encoding**: Supports 1–2 reference images via `MultiImageFusion` (`mean` or `attention` over valid `image_mask`) composed with text features before L2 normalization, across `composed`, `image`, and `text` modes.
-- **Training**: InfoNCE contrastive loss with subset hard negatives, 5% linear warmup + cosine decay, and `fp16` AMP. PinPoint is strictly blocked from training.
+- **Training**: InfoNCE contrastive loss with subset hard negatives, 5% linear warmup + cosine decay, and `fp16` AMP. PinPoint is strictly blocked from training. The live checkpoint comes from an earlier, shorter run: 100 steps of 4 queries at a constant learning rate of 1e-5. It has not been scored on CIRR; the published model scores Recall@1 0.426 and Recall@10 0.826 on the validation set.
 - **Search**: `VectorSearch` computes vectorized inner-product similarity (`torch.topk` or `faiss.IndexFlatIP`) with tensor-based reference exclusion and optional subset whitelisting.
 
 ## Quick Start
