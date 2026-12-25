@@ -123,6 +123,16 @@ export function SearchView({
   const targetIds = new Set(benchmark?.positiveIds);
   // While the person draws, new results replace the old ones without a loading screen.
   const isRefreshing = isLoading && sketch !== null && shown !== null;
+  // Fade old photos only when the new ones take long. Otherwise they stay faded for the whole drawing.
+  const [isSlow, setIsSlow] = useState(false);
+  useEffect(() => {
+    if (!isRefreshing) return;
+    const timer = window.setTimeout(() => setIsSlow(true), 1200);
+    return () => {
+      window.clearTimeout(timer);
+      setIsSlow(false);
+    };
+  }, [isRefreshing, shown]);
   const isOutdated = !sketch && shown !== null && queryKey(composer) !== queryKey(shown);
   const showStart = !isLoading && !error && !shown;
   const otherRecents = recents.filter((recent) => !shown || queryKey(recent) !== queryKey(shown));
@@ -252,7 +262,7 @@ export function SearchView({
                   <p className="mt-1 text-sm text-muted">Try a shorter description or another photo.</p>
                 </div>
               ) : (
-                <div data-testid="results-grid" className={`${gridClass(sketch !== null)} transition-opacity ${isRefreshing ? 'opacity-60' : ''}`}>
+                <div data-testid="results-grid" className={`${gridClass(sketch !== null)} transition-opacity ${isSlow ? 'opacity-60' : ''}`}>
                   {visible.map((match, index) => (
                     <PhotoCard
                       key={match.asset.id}
