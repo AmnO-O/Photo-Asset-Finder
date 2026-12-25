@@ -4,18 +4,29 @@ Composed Image Retrieval (CIR) system built around a modular **Retrieve → Rera
 
 Live demo: https://photo-asset-finder.onrender.com/
 
+![The sketch panel beside its results: a drawing of a shoe finds photos of shoes](report/images/sketch-search.jpg)
+
+- **Draw it:** the photos change after every stroke. If the app misreads the drawing, one click on the right word corrects it.
+- **Describe it:** search with a few words.
+- **Change it:** pick a photo and say what should be different, for example "change this to deep navy" or "shoes that go with this".
+
+The full write-up is in [`report/main.tex`](report/main.tex).
+
 ## Project Structure
 
 ```text
 Photo-Asset-Finder/
 ├── server.ts                  # Express BFF + Vite dev/static server
 ├── src/                       # React 19 + Tailwind v4 web UI & TS fallback engine
-│   ├── components/            # SearchView, BrowseView, EdaView, BenchmarksView, PipelineView, dialogs
-│   ├── core/                  # retrieval.ts, evaluate.ts, eda.ts, references.ts, searchUrl.ts, types.ts
+│   ├── components/            # SearchView, SketchPanel, BrowseView, EdaView, BenchmarksView, PipelineView, dialogs
+│   ├── core/                  # retrieval.ts, evaluate.ts, eda.ts, references.ts, searchUrl.ts, sketch.ts, types.ts
 │   └── data/                  # Curated sample gallery & benchmark queries
 ├── hf-space/                  # Hugging Face Space inference service (Gradio + FAISS)
 │   ├── app.py                 # BGE-VL-large + FAISS IndexFlatIP server
+│   ├── src/sketch.py          # Ranking for queries with a drawing
 │   ├── build_index.py         # Build gallery/index.faiss & gallery/gallery.json
+│   ├── build_sketch.py        # Build gallery/sketch.npz
+│   ├── eval_sketch.py         # Measure the sketch search
 │   └── gallery/               # Indexed gallery metadata & FAISS vectors
 ├── ml/                        # Shared PyTorch core for training & inference
 │   ├── config.py              # ModelConfig, IndexerConfig, TrainStage1Config, PipelineConfig
@@ -32,6 +43,7 @@ Photo-Asset-Finder/
 │   └── kaggle_stage0_stage1.ipynb
 ├── pinpoint-data/             # PinPoint sample dataset & gallery signatures
 └── tests/                     # Unit tests
+    ├── test_sketch.py
     └── test_stage0_stage1.py
 ```
 
@@ -68,7 +80,7 @@ flowchart LR
 ### Local Unit Tests
 ```bash
 pip install -r training/requirements-train.txt
-python -m pytest -v tests/test_stage0_stage1.py
+python -m pytest -v tests
 
 npm test        # TypeScript retrieval & evaluation unit tests
 ```
@@ -93,7 +105,7 @@ npm start        # serves dist/ on http://localhost:3000 (works on Windows, macO
 - `render.yaml` deploys it on Render's free web service: push the repo, then choose **New → Blueprint** on Render.
 - **Search** takes a photo, a sketch, text, or a mix, and works out the query mode from that. The search is kept in the URL (`?q=...&photo=...`), so Back, refresh and sharing work. Uploads and sketches stay in the browser tab and are never written to the link.
 - **Draw a sketch** opens a panel beside the results. The app searches after every stroke, one search at a time, and always for the newest drawing. **Looks like** shows what the model thinks the drawing is; picking the right word improves the results. When a search holds only sketches, the app adds "a photo of" before the words.
-- Text, photo and photo + text searches use the fine-tuned model as it is. A search with a drawing adds one step in the Space: it subtracts the average drawing from the query, because the model otherwise puts all line drawings close together and returns doodles. See `hf-space/README.md`.
+- Text, photo and photo + text searches use the fine-tuned model as it is. A search with a drawing adds one step in the Space: it subtracts the average drawing from the query, because the model otherwise puts all line drawings close together and returns doodles. On 636 test drawings, the hits in the top 10 went from 0.07 to 2.44, and to 5.34 with the right word added. `hf-space/README.md` explains the method and the test.
 - Uploaded photos are references only. Results always come from the 2,037 images in the Space gallery, which **Browse** shows.
 - The Search page sends retrieval queries to the Hugging Face Space through `/api/hf-retrieve`. Set `HF_SPACE_URL` to use another Space; the default is `https://amno-o-photo-asset-finder.hf.space`.
 - The Search page has an optional **Improve text** button. It sends the text box to an LLM that rewrites it into a clearer sentence. It only changes the text; the ranking still comes from BGE-VL on Hugging Face Space. It needs `LLM_API_KEY` (free key from Groq: `https://console.groq.com/keys`). Locally, copy `.env.example` to `.env` and paste the key there (the server reads `.env` on start; the file is ignored by git). On Render, add it in the Environment tab. Defaults: `LLM_MODEL=openai/gpt-oss-120b` and `LLM_API_URL=https://api.groq.com/openai/v1/chat/completions`. Any OpenAI-compatible endpoint works. Without the key, the button shows a short setup message.

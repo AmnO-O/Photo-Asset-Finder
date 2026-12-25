@@ -46,6 +46,7 @@ index.
   ```
 
 - `build_sketch.py` - builds `gallery/sketch.npz` for the sketch search.
+- `eval_sketch.py` - measures the sketch search.
 - `src/sketch.py` - the sketch search. It needs only NumPy and Pillow.
 - `upload_space.py` - uploads the checkpoint to the model repo (created on the
   first run), uploads this folder into the existing Space, and sets the
@@ -75,7 +76,21 @@ checkpoint:
 
 ```bash
 python hf-space/build_sketch.py --checkpoint path/to/retriever.pt
+python hf-space/eval_sketch.py --checkpoint path/to/retriever.pt
 ```
+
+The second script tests 636 other drawings (159 subjects):
+
+| Query | Hits in the top 10 | Different photos shown |
+| --- | --- | --- |
+| Drawing, plain model | 0.07 | 70 |
+| Drawing, style removed | 2.44 | 1,301 |
+| Drawing + right word | 5.34 | 1,353 |
+
+The first "Looks like" word is right for 47% of the drawings, and the right word is among
+the five shown for 74%. The gallery has no labels, so a hit is a photo that is also among the
+20 best for the text "a photo of a <subject>". Use the numbers to compare settings, not as an
+absolute accuracy.
 
 ## Diverse gallery (2,000 images: 37 sample + 1,963 extra PinPoint images)
 
