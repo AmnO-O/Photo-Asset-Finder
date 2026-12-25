@@ -131,7 +131,7 @@ export function PhotoPicker({
                       aria-label={selected ? `${asset.title}, already added` : `Add ${asset.title}`}
                       className="group overflow-hidden rounded-lg border border-line hover:border-accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-40"
                     >
-                      <AssetVisual asset={asset} className="aspect-square w-full" />
+                      <AssetVisual asset={asset} isSmall className="aspect-square w-full" />
                     </button>
                   );
                 })}

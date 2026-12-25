@@ -24,8 +24,10 @@ from pathlib import Path
 import faiss
 import gradio as gr
 import torch
+from PIL import Image
 
 from src.models.bge_retriever import BGERetriever
+from src.sketch import SketchSearch, crop_to_ink, unit
 
 BASE = Path(__file__).resolve().parent
 MODEL_NAME = "BAAI/BGE-VL-large"
@@ -63,6 +65,8 @@ def load():
         model.eval()
         STATE["model"] = model
         STATE["index"] = faiss.read_index(str(BASE / "gallery" / "index.faiss"))
+        vectors = STATE["index"].reconstruct_n(0, STATE["index"].ntotal)
+        STATE["sketch"] = SketchSearch(BASE / "gallery" / "sketch.npz", vectors)
     return STATE
 
 
@@ -103,8 +107,26 @@ def decode_data_urls(items) -> list[str]:
     return paths
 
 
-def run_query(ref_paths, instruction, mode, top_k, example=None):
-    """Encode one query, search FAISS and return the HTML result grid."""
+def sketch_query(state, ref_paths, is_sketch, tokens, count):
+    """Rank the gallery for a query with at least one drawing. See src/sketch.py."""
+    model, search = state["model"], state["sketch"]
+    for path, drawn in zip(ref_paths, is_sketch):
+        if drawn:
+            with Image.open(path) as image:
+                cropped = crop_to_ink(image)
+            cropped.save(path)
+    pixels = model.pixels(ref_paths)
+    images = unit(model.backbone.get_image_features(pixel_values=pixels).float().cpu().numpy())
+    text = None if tokens is None else model.encode_query(None, tokens, mode="text")[0].float().cpu().numpy()
+    scores, rows = search.rank(search.query(images, is_sketch, text), count)
+    return scores, rows, search.guess(images[is_sketch.index(True)])
+
+
+def run_query(ref_paths, instruction, mode, top_k, example=None, is_sketch=()):
+    """Encode one query, search the gallery and return the HTML result grid.
+
+    is_sketch tells for each reference image whether a person drew it.
+    """
     start = time.perf_counter()
     instruction = (instruction or "").strip()
     exclude = set(example["reference_ids"]) if example is not None else set()
@@ -129,20 +151,25 @@ def run_query(ref_paths, instruction, mode, top_k, example=None):
     try:
         with torch.inference_mode():
             tokens = None if mode == "image" else model.tokens([instruction])
-            if mode == "text":
-                query = model.encode_query(None, tokens, mode="text")
+            fetch_n = min(index.ntotal, k + len(exclude))
+            guesses = []
+            if mode != "text" and any(is_sketch):
+                scores, rows, guesses = sketch_query(state, ref_paths, is_sketch, tokens, fetch_n)
             else:
-                pixels = model.pixels(ref_paths)
-                mask = torch.ones(1, len(ref_paths), dtype=torch.bool)
-                query = model.encode_query(pixels[None], tokens, mask, mode)
-        fetch_n = min(index.ntotal, k + len(exclude))
-        scores, rows = index.search(query.float().cpu().numpy().astype("float32"), fetch_n)
+                if mode == "text":
+                    query = model.encode_query(None, tokens, mode="text")
+                else:
+                    pixels = model.pixels(ref_paths)
+                    mask = torch.ones(1, len(ref_paths), dtype=torch.bool)
+                    query = model.encode_query(pixels[None], tokens, mask, mode)
+                found_scores, found_rows = index.search(query.float().cpu().numpy().astype("float32"), fetch_n)
+                scores, rows = found_scores[0], found_rows[0]
     except Exception as exc:
         return error_html(f"Retrieval failed: {exc}")
 
     ranked = [
         (idx, float(score))
-        for idx, score in zip(rows[0], scores[0])
+        for idx, score in zip(rows, scores)
         if GALLERY["images"][int(idx)]["id"] not in exclude
     ][:k]
     elapsed = time.perf_counter() - start
@@ -165,7 +192,7 @@ def run_query(ref_paths, instruction, mode, top_k, example=None):
         )
     used = f"example {example['id']}" if example is not None else "uploaded image(s)"
     header = (
-        f'<p class="paf-summary" data-gallery="{index.ntotal}">'
+        f'<p class="paf-summary" data-gallery="{index.ntotal}" data-guesses="{"|".join(guesses)}">'
         f"mode <b>{mode}</b> - {used} - {len(ranked)} results of {index.ntotal} indexed - {elapsed:.2f} s</p>"
     )
     return header + '<div class="paf-grid">' + "".join(cards) + "</div>"
@@ -191,19 +218,28 @@ def retrieve_api(payload_json):
     """JSON-string entry point used by the web app adapter.
 
     Input JSON: {"refs": ["data:image/jpeg;base64,..."], "instruction": "...",
-                 "mode": "composed|image|text", "top_k": 8}
+                 "mode": "composed|image|text", "top_k": 8, "sketches": [false]}
+    "sketches" is optional: true for each reference image that is a drawing.
     """
+    ref_paths = []
     try:
         payload = json.loads(payload_json or "{}")
         ref_paths = decode_data_urls(payload.get("refs") or [])
+        flags = payload.get("sketches") or []
+        is_sketch = [bool(flag) for flag in flags[: len(ref_paths)]] + [False] * (len(ref_paths) - len(flags))
         return run_query(
             ref_paths,
             payload.get("instruction", ""),
             payload.get("mode", "composed"),
             payload.get("top_k", 8),
+            is_sketch=is_sketch,
         )
     except Exception as exc:
         return error_html(f"Invalid request: {exc}")
+    finally:
+        # A person who draws sends one image per stroke, so do not let them pile up.
+        for path in ref_paths:
+            Path(path).unlink(missing_ok=True)
 
 
 # CPU is the default: one query takes about 5-15 s and there is no GPU quota.

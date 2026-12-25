@@ -229,6 +229,8 @@ Request body:
 
 - `mode`: `composed`, `image`, `text` or `sketch`. `sketch` with an instruction
   becomes `composed`, and `sketch` without one becomes `image`.
+- An asset in `customAssets` with `"collection": "Sketch"` is a drawing, also next to a photo
+  in `composed` mode. In `sketch` mode every reference is one. The Space then uses its sketch search.
 - `referenceIds` may name built-in assets, `customAssets`, or browser-uploaded
   `data:` assets. Assets without a photo (the generated plates) return `400`.
 - `topK` is clamped to 1-50.
@@ -238,7 +240,9 @@ Response (`200`): a `RetrievalResponse` with `"source": "huggingface-space"`,
 `galleryCount` (read from the Space summary: 2,037 for the current built gallery),
 `latencyMs` (includes network and Space wake-up),
 and one match per returned card. Each synthetic asset uses the PinPoint signature as
-its id, so it matches benchmark ground truth ids, and has the remote image URL. Scores are the model's cosine similarity.
+its id, so it matches benchmark ground truth ids, and has the remote image URL. Scores are the model's cosine similarity
+(for a search with a drawing: the cosine similarity after the averages are subtracted, which can be below zero).
+For a drawing, `guesses` lists up to five words for what it may show, best first. Otherwise it is empty.
 
 Errors: `400` for a missing instruction, missing reference or asset without a
 photo; `502` when the Space fails or times out (for example a Space that did

@@ -173,13 +173,13 @@ is \textbf{composed image retrieval} (CIR).
 This project builds \textbf{Photo Asset Finder}, a web application for this task.
 The user gives one or two reference images and an optional text instruction that
 describes the change, and the application returns a ranked list of images from a
-gallery. The application also accepts a drawing as the reference, and it can run
-on text alone.
+gallery. A reference can also be a drawing: the results then change after every
+stroke. The application can run on text alone, too.
 
 \paragraph{Goal.} Build one screen where a user can form a composed query, send
 it to a retrieval engine, and judge the answer. Support the four natural ways to
-start a query, show a clear score for each result, and keep every licensed data
-file out of the submitted archive.
+start a query (words, a photo, a drawing, or a mix), and show the rank and the
+similarity of each result.
 
 \paragraph{Scope.} The application searches images. It does not search video. The
 live web app is deployed at \url{https://photo-asset-finder.onrender.com/} and
@@ -199,9 +199,9 @@ tests and the five-query benchmark.
 \toprule
 \textbf{Layer} & \textbf{Responsibility} \\
 \midrule
-Front end & React 19 and Vite 6. Five workspaces: Studio, EDA, Gallery, Benchmarks, and Pipeline. \\
+Front end & React 19 and Vite 6. Three pages: Search, Browse, and Research (benchmarks, pipeline, and dataset). \\
 Server & Express on Node (\inlinecode{server.ts}). Serves the application, proxies Hugging Face Space and LLM query-rewrite calls, and exposes \inlinecode{/api} endpoints. \\
-Live inference & \inlinecode{hf-space/app.py}. Fine-tuned \inlinecode{BAAI/BGE-VL-large} with FAISS \inlinecode{IndexFlatIP} over 2,037 PinPoint vectors. \\
+Live inference & \inlinecode{hf-space/app.py}. Fine-tuned \inlinecode{BAAI/BGE-VL-large} with FAISS \inlinecode{IndexFlatIP} over 2,037 PinPoint vectors. \inlinecode{hf-space/src/sketch.py} ranks queries that contain a drawing. \\
 Local core \& eval & \inlinecode{src/core/retrieval.ts} and \inlinecode{src/core/evaluate.ts}. Deterministic TypeScript retrieval and benchmark metrics over the 18-asset sample gallery. \\
 ML \& training & \inlinecode{ml/} and \inlinecode{training/}. PyTorch Stage 0 pooler cache, Stage 1 retriever, and training/evaluation scripts. \\
 \bottomrule
@@ -209,9 +209,9 @@ ML \& training & \inlinecode{ml/} and \inlinecode{training/}. PyTorch Stage 0 po
 \caption{Main parts of the system.}
 \end{table}
 
-The application has three layers. In Studio, the browser sends one request to
-\inlinecode{POST /api/hf-retrieve} with the reference asset ids (or uploaded
-image), the instruction, the mode, and the top K. The Express server converts
+The application has three layers. On the Search page, the browser sends one request to
+\inlinecode{POST /api/hf-retrieve} with the reference asset ids (or the uploaded
+photo or drawing), the instruction, the mode, and the top K. The Express server converts
 reference images to base64 data URLs and forwards the request to the Hugging
 Face Space, which returns the ranked matches, scores, and latency.
 
@@ -222,11 +222,11 @@ Face Space, which returns the ranked matches, scores, and latency.
     box/.style={draw, rounded corners, align=center, font=\small, minimum height=9mm, inner sep=3pt},
     arr/.style={-{Latex[length=2mm]}, thick}
 ]
-\node[box, fill=blue!6] (ui) {Studio UI\\mode, refs, text};
+\node[box, fill=blue!6] (ui) {Search page\\photos, sketch, text};
 \node[box, fill=gray!8, right=of ui] (api) {Express BFF\\\inlinecode{/api/hf-retrieve}};
 \node[box, fill=green!7, right=of api] (pipe) {HF Space\\BGE-VL + FAISS};
 \node[box, fill=orange!8, below=of pipe] (gal) {Gallery\\2,037 vectors};
-\node[box, fill=purple!7, below=of ui] (res) {Ranked cards\\score bar};
+\node[box, fill=purple!7, below=of ui] (res) {Ranked photos\\guessed words};
 \draw[arr] (ui) -- (api);
 \draw[arr] (api) -- (pipe);
 \draw[arr] (gal) -- (pipe);
@@ -241,7 +241,8 @@ Face Space, which returns the ranked matches, scores, and latency.
 whether local PinPoint data is present. \inlinecode{GET /api/assets} and
 \inlinecode{GET /api/hf-gallery} return the 18-asset sample gallery and the
 2,037-image Space gallery metadata. \inlinecode{POST /api/hf-retrieve} queries
-the Hugging Face Space, and \inlinecode{POST /api/improve-query} optionally
+the Hugging Face Space (for a drawing, the answer also lists words for what it may
+show), and \inlinecode{POST /api/improve-query} optionally
 rewrites short instructions via an LLM. \inlinecode{POST /api/retrieve} and
 \inlinecode{POST /api/evaluate} serve the local TypeScript engine and the
 five-query benchmark, while \inlinecode{GET /api/pinpoint-assets} and
@@ -250,7 +251,7 @@ five-query benchmark, while \inlinecode{GET /api/pinpoint-assets} and
 % ============================================================================
 \section{Retrieval Core}
 
-The engine is named \inlinecode{typescript-cir-v1}. It is not a trained neural
+This section describes the local engine, named \inlinecode{typescript-cir-v1}. It is not a trained neural
 network. It is a small, fully deterministic implementation of the same
 three-stage contract that the Python pipeline uses, so the interface, the request
 format and the score layout stay the same when a trained model is plugged in.
@@ -298,69 +299,120 @@ blends the two stages:
 \begin{equation}
 s=(1-\alpha)\,s_1+\alpha\,s_2 .
 \end{equation}
-The default is $\alpha=0.35$. Each card in the interface shows the final score as
-a bar and the terms that matched, so the user can see why an image ranked high.
+The default is $\alpha=0.35$.
 
 \paragraph{Model path.} The Python modules in \inlinecode{ml/} contain the
 \inlinecode{BAAI/BGE-VL-large} retriever, the Stage 0 pooler cache, and the
 training code. The live web application queries the fine-tuned
 \inlinecode{BGE-VL-large} checkpoint deployed on Hugging Face Space via
-\inlinecode{POST /api/hf-retrieve}, while the benchmark numbers in Section~7
-measure the deterministic TypeScript evaluator on the 18-asset sample gallery.
+\inlinecode{POST /api/hf-retrieve}, while the five-query benchmark in Section~\ref{sec:eval}
+measures the deterministic TypeScript evaluator on the 18-asset sample gallery.
+
+% ============================================================================
+\section{Sketch Search}
+\label{sec:sketch}
+
+A drawing is the hardest query for the live model. The model puts every line
+drawing into one small region of its vector space, whatever the drawing shows. A
+plain search with a drawing therefore returns the few drawings of the gallery
+instead of photos of the subject (Figure~\ref{fig:beforeafter}, middle).
+
+\paragraph{Removing the drawing style.} The Space corrects this without new
+training. Let $n(v)=v/\lVert v\rVert_2$. Let $x$ be the vector of the drawing,
+$t$ the vector of the words, and $e_i$ the vector of gallery photo $i$. The method
+subtracts an average from each of them: $\bar{s}$, the mean vector of many human
+drawings; $\bar{t}$, the mean vector of many captions; and $\bar{e}$, the mean of
+the gallery. What remains of the drawing is mostly its subject. The query and the
+score are
+\begin{equation}
+q=n\bigl(\,n(x-\bar{s})+\lambda\,n(t-\bar{t})\,\bigr),\qquad
+\mathrm{score}_i=q\cdot n(e_i-\bar{e}),
+\end{equation}
+with $\lambda=1.5$. Without words, the second term is left out. When a query has a
+drawing and a photo, the photo uses $\bar{e}$ and the two directions are averaged.
+The mean $\bar{s}$ comes from 636 drawings of 159 subjects from the public Quick,
+Draw! dataset~\cite{quickdraw}. Only the averages are stored, not the drawings.
+
+\paragraph{Guessing the subject.} The corrected drawing vector is also compared
+with 168 words. The five closest words are shown as \emph{Looks like} buttons. If
+the first guess is wrong, one click on the right word adds it to the query.
+
+\paragraph{Cropping.} The image processor of the model keeps only the middle of a
+wide picture, so it would cut a drawing near the edge of the canvas. The Space
+first crops the drawing to its lines. On 79 small drawings placed near an edge,
+this raised the share of right first guesses from 0.29 to 0.52.
+
+\paragraph{Searching while drawing.} The browser searches 250\,ms after a stroke
+ends and 600\,ms after the last typed letter. Only one search runs at a time. If
+the user draws faster than the model answers, only the newest drawing waits, so
+old strokes never delay the result. On a laptop CPU, one search takes about
+0.7\,s.
+
+Queries without a drawing do not use this code. 28 text, photo, and
+photo-plus-text queries returned the same photos in the same order, with the same
+scores, before and after this change.
+
+The ideas of searching while drawing and of showing guessed words come from a
+demo video of a friend's sketch search application. The code here was written
+independently.
 
 % ============================================================================
 \section{User Interface}
 
-The application has one page and five workspaces: Studio, EDA, Gallery,
-Benchmarks, and Pipeline.
+The application has three pages: Search, Browse, and Research.
 
-\paragraph{Studio.} The query rail sits on the left and the results on the right.
-The rail has four mode tabs: Composed, Image, Sketch and Text. The user adds one
-or two references from the gallery or from a local file, writes the change, picks
-the top K, and runs the search. Each result card shows a rank badge, the title
-and collection, a ground-truth pill on benchmark queries, a score bar, and the
-matched terms.
+\paragraph{Search.} One form holds everything: a slot for a photo, a slot for an
+optional second photo, and a text box (Figure~\ref{fig:photowords}). There are no
+mode tabs. The application works out the mode from what the user gives. A photo can
+come from the gallery, from a file, by drag and drop, from the clipboard, or from
+the sketch panel. The results show up to 50 photos with their rank. Each photo can
+start a new search with \emph{More like this}, can be saved, and opens a detail
+view with its similarity score. The query is kept in the page address, so Back,
+refresh, and shared links work. The user's own photos and drawings are never
+written to the link.
 
-\paragraph{Sketch.} The sketch pad is a first-class query input. The user draws on
-a canvas with four ink swatches, a brush-width slider from 2 to 18 pixels, and a
-Clear button. The pad turns
-the drawing into a PNG and sends it through the same reference-upload path as a
-photo, so a sketch can be combined with text like any composed query. Strokes are
-kept in one off-screen master canvas of $1200\times900$ pixels. Expanding the pad
-opens a full-screen dialog, and the master canvas is copied into the large view.
-Measured in the browser at a $1512\times950$ viewport, the drawing area grew from
-$401\times301$ to $1006\times755$ pixels, and the ink pixel count stayed the same
-before and after the change of view. Escape and the Close button both return to
-the inline pad and restore page scrolling.
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.92\textwidth]{images/photo-and-words.jpg}
+\caption{A composed query: a photo of a dress and the words ``shoes that go with this''.}
+\label{fig:photowords}
+\end{figure}
 
-\paragraph{Query helper and retrieval core.} The Studio has an optional
-\emph{Improve query} button beside the text box. It sends the text to a free
-LLM (\texttt{openai/gpt-oss-120b} through the Groq free API). The LLM returns one
-clearer sentence, the text box shows it, and an Undo link restores the old text.
-The helper only changes words. It never sees or ranks images. The retrieval core
-of the live web app is the fine-tuned BGE-VL model on the Hugging Face Space,
-which searches a FAISS index of 2,037 PinPoint image vectors (37 sample images
-plus 2,000 extra images). The built-in TypeScript engine stays available in
-\inlinecode{src/core/retrieval.ts} for unit tests and the five-query benchmark.
+\paragraph{Sketch panel.} The canvas sits beside the results, which change after
+every stroke (Figure~\ref{fig:sketchpanel}). It offers five colours, an eraser, a
+brush width from 2 to 24 pixels, Undo, and Clear. Users who do not like to draw can
+start from eight ready-made shapes, such as a dress, a house, or a dog. Words can be
+added at any time. \emph{Done} turns the drawing into a normal reference photo, so
+it can be combined with a second photo and edited again later. The drawing is kept
+at $1200\times900$ pixels on every screen size.
 
-\paragraph{Gallery, EDA, Benchmarks, and Pipeline.} The Gallery workspace browses
-both the 18-asset local sample and the 2,037-image Space gallery with filters.
-The EDA workspace reads the PinPoint rows server-side, shows one page of nine
-queries with their reference and positive images, filters by group, instruction
-length and reference count, and offers \emph{Random Query} and \emph{Test in
-Studio}. The pager shows the current page out of the full row count, here 849
-pages. Benchmarks and Pipeline display the five-query evaluation table and an
-overview of the three-stage retrieval architecture.
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.92\textwidth]{images/sketch-search.jpg}
+\caption{The sketch panel. The model first took this shoe for a car. One click on
+\emph{shoe} corrected the search.}
+\label{fig:sketchpanel}
+\end{figure}
 
-\fillme{Add two or three screenshots: Studio with a composed query, the sketch pad
-inline and expanded, and one EDA page. Put the files in \texttt{report/images/}
-and replace this marker with \texttt{figure} blocks.}
+\paragraph{Text helper.} An optional \emph{Improve text} button sits beside the text
+box. It sends the text to a free LLM (\texttt{openai/gpt-oss-120b} through the Groq
+free API). The LLM returns one clearer sentence, the text box shows it, and an Undo
+link restores the old text. The helper only changes words. It never sees or ranks
+images.
+
+\paragraph{Browse and Research.} Browse shows the 2,037 photos of the Space gallery,
+the 18 local samples, and the user's own and saved photos. Research holds three
+views. Benchmarks and Pipeline display the five-query evaluation table and an
+overview of the three-stage retrieval architecture. Dataset reads the PinPoint rows
+on the server, shows one page of nine queries with their reference and positive
+images, and filters by group, instruction length, and reference count. It covers
+7,635 queries on 849 pages. \emph{Try in Search} runs any of them on the live model.
 
 % ============================================================================
 \section{Data and Licensing}
 
 All images in the demo gallery ship with the code or come from a public source with
-attribution. Licensed data is read from the local disk and never redistributed.
+attribution. PinPoint is published under the CC BY 4.0 licence.
 
 \begin{table}[h]
 \centering
@@ -371,7 +423,10 @@ attribution. Licensed data is read from the local disk and never redistributed.
 \midrule
 Curated set, 10 images & Demo gallery, stored in the repo & Project assets & Yes \\
 PinPoint sample, 8 images & Demo gallery and EDA; remote Flickr URLs & Flickr licence per image, shown on the card & Links \\
-PinPoint parquet & EDA and evaluation, read from \inlinecode{data/} & Licensed dataset, research use & No \\
+Space gallery, 2,037 images & Live search. The Space stores vectors and image links, not the images & Photos belong to their owners & Links \\
+PinPoint sample and image ids & Building the Space gallery, \inlinecode{pinpoint-data/} & CC BY 4.0 & Yes \\
+PinPoint parquet & Dataset page, read from \inlinecode{data/} & CC BY 4.0 & No \\
+Quick, Draw! drawings & Average drawing vector for sketch search, and test drawings & CC BY 4.0 & Averages \\
 CIRR annotations & Optional evaluation set & MIT licence & Text \\
 NLVR2 images behind CIRR & Not used in the demo & Research and education only, no redistribution & No \\
 \bottomrule
@@ -380,13 +435,16 @@ NLVR2 images behind CIRR & Not used in the demo & Research and education only, n
 \end{table}
 
 The folder \inlinecode{data/} is excluded by \inlinecode{.gitignore}, so the
-licensed parquet and any downloaded images stay on the local machine. The
-submitted archive therefore contains code, the ten curated images and the report,
-and no licensed data. A grader who wants the PinPoint numbers must put the parquet
-in \inlinecode{data/pinpoint-dataset} first.
+parquet files and any downloaded images stay on the local machine. A grader who
+wants to see the Dataset page must put the parquet in
+\inlinecode{data/pinpoint-dataset} first. The figures in this report show small
+copies of gallery photos, only to explain the results.
 
 % ============================================================================
 \section{Evaluation}
+\label{sec:eval}
+
+\subsection{Five-query benchmark}
 
 The benchmark has five queries: two CIRR-style queries on the curated set and
 three PinPoint-style queries. Each query has a reference, an instruction, known
@@ -421,7 +479,7 @@ target first in four of five queries. The rerank with $\alpha=0.35$ changes no
 number here. It only blends a lexical tag-overlap score into the rank, and on
 these short queries the first-stage order already agrees with it. The sketch row
 uses the reference photo in place of a real drawing, because no drawn sketches
-were collected for the five queries. Sketch mode shares the composed code path,
+were collected for the five queries. Real drawings are tested in the next part. Sketch mode shares the composed code path,
 so it gives the same ranks.
 
 The one failure is query \inlinecode{pinpoint-003}. Its two positive images are
@@ -431,42 +489,89 @@ on all five rows. A second problem is visible in the image-only row: the CIRR
 queries place the target at ranks 13 and 14. The engine has no trained model, so a
 visual match alone cannot capture a change that is only stated in words.
 
+\subsection{Sketch search on the live model}
+\label{sec:evalsketch}
+
+This test uses the live model, the full gallery of 2,037 photos, and 636 human
+drawings from Quick, Draw!: four for each of 159 subjects. None of them was used
+for the averages in Section~\ref{sec:sketch}. The gallery has no labels, so a
+result counts as a hit when it is also among the 20 best photos for the text query
+``a photo of a \textit{subject}''. This is a rough measure. It is good for
+comparing settings, not as an absolute accuracy, and it favours the last row,
+which contains the word. The second column counts how many different photos appear
+in all 636 result lists together.
+
+\begin{table}[ht]
+\centering
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}X c c}
+\toprule
+\textbf{Query} & \textbf{Hits in the top 10} & \textbf{Different photos shown} \\
+\midrule
+Drawing, plain model & 0.07 & 70 \\
+Drawing, style removed & 2.44 & 1,301 \\
+Drawing, style removed, plus the right word & 5.34 & 1,353 \\
+\bottomrule
+\end{tabularx}
+\caption{Sketch search with 636 drawings that were not used to build it.}
+\label{tab:sketch}
+\end{table}
+
+The plain model almost ignores the subject: all 636 drawings lead to the same 70
+pictures. After the correction, the results depend on what was drawn, and one right
+word doubles the number of hits. The first \emph{Looks like} word is right for 47\%
+of the drawings, and the right word is among the five shown for 74\%. This is why
+the words are buttons and not an automatic choice. The script
+\inlinecode{hf-space/eval\_sketch.py} repeats this test.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{images/sketch-before-after.jpg}
+\caption{Five test drawings (left), the first five results of the plain model
+(middle), and the first five results after the style is removed (right). The
+examples were chosen by hand. The last row is a failure: the drawing shows a shoe,
+but the results show kitchen tools.}
+\label{fig:beforeafter}
+\end{figure}
+
 % ============================================================================
 \section{Limitations and Future Work}
 
 \begin{itemize}[leftmargin=1.4em]
-    \item The engine uses hand-made features, not a trained vision-and-language
-    model. It cannot recognise an object that is absent from its tags and vector
-    description.
-    \item The gallery has 18 images, so the latency figure does not describe a
-    real library.
-    \item The text lexicon is English and photographic. Unseen words fall back to a
-    hash and lose meaning.
-    \item The sketch is compared as a whole image. There is no shape matching, and
-    a rough drawing scores near a photo with a similar palette.
+    \item The local TypeScript engine uses hand-made features, not a trained
+    vision-and-language model. Its gallery has 18 images and its lexicon is English
+    and photographic, so its numbers do not describe a real library.
+    \item The live gallery is small and uneven. It has many photos of dogs, houses,
+    and clothes, but a search for a horse, an elephant, or a butterfly finds only
+    about two good photos. The rest of the page is then unrelated.
+    \item The sketch search is wrong on its first guess for about half of the
+    drawings, and very rough drawings still fail.
+    \item The sketch test has no human relevance labels. It also uses drawings from a
+    game, not from users of this application.
 \end{itemize}
 
 Future work has a clear order. First, evaluate the fine-tuned
 \inlinecode{BGE-VL-large} checkpoint directly on the full CIRR and PinPoint
 validation splits and record those metrics alongside the five-query local
 benchmark. Second, implement a Stage~2 VLM reranker in \inlinecode{ml/} to
-re-score the top-$C$ FAISS candidates. Third, store image licence metadata in
-the Space index so the interface can filter results by reuse rights.
+re-score the top-$C$ FAISS candidates. Third, add several thousand everyday photos
+to the live gallery, because some subjects have only a few photos. Fourth, let
+the user mark results as good or bad and use this to refine the search.
 
 % ============================================================================
 \section{Conclusion}
 
 Photo Asset Finder turns a vague memory into a usable query. The user gives a
-picture, a sketch, or words, and the system returns a short ranked list with a
-visible score. The composed path works with one code path for all four modes,
-because the drawing becomes a reference image. The interface shows the evidence
-behind each rank, and the licensed data stays out of the archive. The result is a
-working demonstration of composed image retrieval that is honest about its engine
-and ready for a stronger model behind the same interface.
+picture, a sketch, or words, and the system returns a ranked list of photos. Words,
+photos, and their mix go straight to the fine-tuned model. A drawing needs one more
+step, because the model sees the drawing style before it sees the subject. Removing
+the average drawing corrects much of this without new training, and it makes a
+search while drawing useful.
 
 On the five-query benchmark, the composed query puts the right image first in
 four of five queries, against two of five for the image alone. The fifth query
-cannot score, because its positive images are its own references.
+cannot score, because its positive images are its own references. On 636 human
+drawings, the sketch correction raises the hits in the top 10 from 0.07 to 2.44, and
+to 5.34 with one right word.
 
 \begin{thebibliography}{99}
 \bibitem{liu2021cirr}
@@ -476,8 +581,9 @@ In \textit{ICCV}, 2021.
 
 \bibitem{zhou2024bgevl}
 J. Zhou et al.
-BGE-VL: Scaling vision-and-language retrieval with multimodal large language models.
-\textit{arXiv preprint}, 2024.
+MegaPairs: Massive data synthesis for universal multimodal retrieval.
+In \textit{ACL}, 2025. (Introduces the BGE-VL models.)
+\url{https://arxiv.org/abs/2412.14475}
 
 \bibitem{suhr2019nlvr2}
 A. Suhr, S. Zhou, A. Zhang, I. Zhang, H. Bai, and Y. Artzi.
@@ -485,8 +591,18 @@ A corpus for reasoning about natural language grounded in photographs.
 In \textit{ACL}, 2019.
 
 \bibitem{pinpoint}
-PinPoint benchmark dataset and evaluation scripts.
-Course-provided, licensed for research use.
+Mahadev et al.
+PinPoint: Evaluation of composed image retrieval with explicit negatives,
+multi-image queries, and paraphrase testing.
+In \textit{CVPR}, 2026.
+\url{https://arxiv.org/abs/2603.04598}
+
+\bibitem{quickdraw}
+D. Ha and D. Eck.
+A neural representation of sketch drawings.
+\textit{arXiv:1704.03477}, 2017.
+Drawings: Quick, Draw! dataset by Google, CC BY 4.0.
+\url{https://github.com/googlecreativelab/quickdraw-dataset}
 
 \bibitem{react}
 React and Vite documentation.
@@ -507,14 +623,27 @@ application.
 \textbf{Tool} & \textbf{What it did} & \textbf{What I checked} \\
 \midrule
 Antigravity (AI coding assistant) & Refactored UI components, built the 2,037-image Kaggle FAISS index, cleaned dead code, and checked report consistency & Ran \texttt{npm run build}, \texttt{npm test}, \texttt{npm run lint}, and \texttt{pytest} \\
-\texttt{openai/gpt-oss-120b} (Groq free API) & At runtime only: the optional \emph{Improve query} button rewrites the query text. It never ranks images. & Checked that only the text changes; the ranked images come from BGE-VL. \\
+Claude Code (AI coding assistant) & Reviewed the code, redesigned the interface, wrote the sketch search, the search while drawing, and the sketch test, and updated this report & Chose which proposals to build, reported problems in the interface, and approved the merge. The tool ran the automatic tests and the measurements. \\
+\texttt{openai/gpt-oss-120b} (Groq free API) & At runtime only: the optional \emph{Improve text} button rewrites the query text. It never ranks images. & Checked that only the text changes; the ranked images come from BGE-VL. \\
 \bottomrule
 \end{tabularx}
 \caption{Use of generative AI tools.}
 \end{table}
 
-\paragraph{Key prompts.} \fillme{List four to six prompts you actually used, one
-per line. Example: ``Add a full-screen mode to the sketch pad and keep the
-drawing when the user expands and closes it.''}
+\paragraph{Key prompts.} These prompts were given to Claude Code (spelling corrected):
+\begin{itemize}[leftmargin=1.4em]
+    \item ``Please review all the code and tell me your proposal for the UI or UX in
+    order to make it better and user friendly.''
+    \item ``So when we are inside the sketch, should we list sample shapes, something
+    like a dog or a house, and then the user just clicks or draws on their own? What do
+    you think?''
+    \item ``Do you think this is not balanced? It feels like it is more to the right.''
+    (with a screenshot of the top menu)
+    \item ``For the sketch, I don't know why they could search in real time. What do you
+    think? Should we improve ourselves?'' (about a friend's demo video)
+    \item ``Wait, so you get rid of our old pipeline?''
+    \item ``Maybe our data source is not as diverse as my friend's, or maybe our model is
+    not good for sketches.''
+\end{itemize}
 
 \end{document}

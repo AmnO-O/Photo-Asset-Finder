@@ -1,3 +1,6 @@
+/** Marks a reference photo that the person drew. The server tells the model about it. */
+export const SKETCH_COLLECTION = 'Sketch';
+
 export const ERASER = '#FFFFFF';
 
 /** A ready-made outline. The path is drawn in a 100 by 100 box. */
@@ -12,7 +15,7 @@ export type SketchMark =
 
 export interface SketchStep {
   marks: SketchMark[];
-  /** The words that the shapes put at the start of the text. The rest of the text is the person's own. */
+  /** The words that a shape or a guess put at the start of the text. The rest is the person's own. */
   word: string;
   /** What this step did to the text, so that undo can take it back. */
   textChange?: { before: string; after: string };
@@ -34,7 +37,7 @@ export function hasInk(step: SketchStep): boolean {
   return step.marks.some((mark) => mark.ink !== ERASER);
 }
 
-/** What follows the shape words, or null when the person has changed them. */
+/** What follows the app's words, or null when the person has changed them. */
 function textAfterWord(text: string, word: string): string | null {
   if (!word || !text.toLowerCase().startsWith(word)) return null;
   const rest = text.slice(word.length);
@@ -50,32 +53,31 @@ export function addStroke(state: SketchState, mark: Extract<SketchMark, { kind: 
   return { ...state, steps: [...state.steps, { marks: [...marks, mark], word }] };
 }
 
-/** Put a shape on the canvas and its word in the text. It replaces a shape that nobody has drawn on yet. */
-export function addShape(state: SketchState, shape: SketchShape, ink: string): SketchState {
-  const { marks, word } = currentStep(state);
-  const last = marks[marks.length - 1];
-  if (last?.kind === 'shape' && last.shape === shape && last.ink === ink) return state;
-  const nextMarks: SketchMark[] = [
-    ...(last?.kind === 'shape' ? marks.slice(0, -1) : marks),
-    { kind: 'shape', shape, ink },
-  ];
-
-  const rest = textAfterWord(state.text, word);
+/** Add a step that says what the drawing is. This replaces an earlier word from the app and keeps the person's text. */
+function withWord(state: SketchState, marks: SketchMark[], word: string): SketchState {
+  const rest = textAfterWord(state.text, currentStep(state).word);
   const own = rest ?? state.text;
-  const shapeWords = nextMarks.flatMap((mark) => (mark.kind === 'shape' ? [mark.shape.word] : []));
-  const nextWord = Array.from(new Set(shapeWords))
-    .filter((item) => !own.toLowerCase().includes(item))
-    .join(' and ');
+  const isTyped = own.toLowerCase().includes(word);
 
   let text: string;
-  if (!nextWord) text = rest === null ? own : withoutWord(own);
-  else if (rest !== null) text = nextWord + rest;
-  else text = own.trim() ? `${nextWord}, ${own}` : nextWord;
-  const step = { marks: nextMarks, word: nextWord, textChange: { before: state.text, after: text } };
+  if (isTyped) text = rest === null ? own : withoutWord(own);
+  else if (rest !== null) text = word + rest;
+  else text = own.trim() ? `${word}, ${own}` : word;
+  const step: SketchStep = { marks, word: isTyped ? '' : word, textChange: { before: state.text, after: text } };
   return { steps: [...state.steps, step], text };
 }
 
-/** Change only the words that came from the shapes, never what the person typed. */
+/** Start the drawing from a shape and put its word in the text. */
+export function startFromShape(state: SketchState, shape: SketchShape, ink: string): SketchState {
+  return withWord(state, [{ kind: 'shape', shape, ink }], shape.word);
+}
+
+/** Say what the drawing shows, for example after a wrong guess. */
+export function nameSketch(state: SketchState, word: string): SketchState {
+  return state.text.toLowerCase().includes(word) ? state : withWord(state, currentStep(state).marks, word);
+}
+
+/** Change only the words that came from the app, never what the person typed. */
 function swapWord(text: string, from: string, to: string): string {
   const rest = from === to ? null : textAfterWord(text, from);
   if (rest === null) return text;

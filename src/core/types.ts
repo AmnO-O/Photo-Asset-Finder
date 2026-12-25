@@ -54,6 +54,8 @@ export interface RetrievalResponse {
   galleryCount: number;
   mode: RetrievalMode;
   fusion: FusionPolicy;
+  /** What the model thinks a drawing shows, best guess first. */
+  guesses?: string[];
 }
 
 export interface BenchmarkQuery {

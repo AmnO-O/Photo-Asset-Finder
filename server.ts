@@ -9,6 +9,7 @@ import { runRetrievalPipeline } from './src/core/retrieval';
 import { runBenchmarkSuite } from './src/core/evaluate';
 import { getWordBucket, parsePinpointAnnotationsJson, type PinpointAttributionEntry } from './src/core/eda';
 import { makeSpaceAsset } from './src/core/searchUrl';
+import { SKETCH_COLLECTION } from './src/core/sketch';
 import type { BenchmarkQuery, GalleryAsset, RankedMatch, RetrievalRequest } from './src/core/types';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -389,9 +390,11 @@ async function hfCallRetrieve(
   refDataUrls: string[],
   instruction: string,
   mode: 'composed' | 'image' | 'text',
-  topK: number
+  topK: number,
+  /** For each reference image: did a person draw it? A Space without sketch search ignores this. */
+  isSketch: boolean[]
 ): Promise<string> {
-  const payload = JSON.stringify({ refs: refDataUrls, instruction, mode, top_k: topK });
+  const payload = JSON.stringify({ refs: refDataUrls, instruction, mode, top_k: topK, sketches: isSketch });
   const start = await fetch(`${spaceUrl}/gradio_api/call/retrieve_api`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -433,7 +436,7 @@ async function hfCallRetrieve(
 
 function parseHfCards(html: string): HfCard[] {
   const cards: HfCard[] = [];
-  const re = /<div class="paf-card" data-id="([^"]+)" data-score="([0-9.]+)" data-url="([^"]+)"/g;
+  const re = /<div class="paf-card" data-id="([^"]+)" data-score="(-?[0-9.]+)" data-url="([^"]+)"/g;
   let match: RegExpExecArray | null;
   while ((match = re.exec(html))) {
     cards.push({ id: match[1], score: Number(match[2]), url: match[3] });
@@ -749,6 +752,7 @@ async function startServer() {
       const combinedGallery = [...CURATED_GALLERY, ...(Array.isArray(body.customAssets) ? body.customAssets : [])];
       const byId = new Map(combinedGallery.map((asset) => [asset.id, asset]));
       const images: HfImage[] = [];
+      const isSketch: boolean[] = [];
       for (const id of refIds) {
         const asset = byId.get(id);
         if (!asset) return res.status(400).json({ error: `Unknown reference asset: ${id}` });
@@ -759,12 +763,13 @@ async function startServer() {
           });
         }
         images.push(image);
+        isSketch.push(rawMode === 'sketch' || asset.collection === SKETCH_COLLECTION);
       }
 
       const topK = Math.min(50, Math.max(1, Math.round(Number(body.topK) || 20)));
       const t0 = performance.now();
       const refDataUrls = images.map((img) => `data:${img.mime};base64,${Buffer.from(img.bytes).toString('base64')}`);
-      const html = await hfCallRetrieve(spaceUrl, refDataUrls, instruction, hfMode, topK);
+      const html = await hfCallRetrieve(spaceUrl, refDataUrls, instruction, hfMode, topK, isSketch);
       const cards = parseHfCards(html);
       if (cards.length === 0) {
         const errorMatch = /<p class="paf-error">([^<]+)<\/p>/.exec(html);
@@ -787,6 +792,8 @@ async function startServer() {
       // app.py puts the FAISS size on the summary line: data-gallery="<count>"
       const galleryMatch = /data-gallery="(\d+)"/.exec(html);
       const galleryCount = galleryMatch ? Number(galleryMatch[1]) : cards.length;
+      // For a drawing: what the model thinks it shows, as data-guesses="dog|cat"
+      const guesses = (/data-guesses="([^"]*)"/.exec(html)?.[1] ?? '').split('|').filter(Boolean);
       return res.json({
         source: 'huggingface-space',
         spaceUrl,
@@ -796,6 +803,7 @@ async function startServer() {
         galleryCount: galleryCount > 0 ? galleryCount : cards.length,
         mode: rawMode,
         fusion: 'mean',
+        guesses,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Hugging Face retrieval failed';
