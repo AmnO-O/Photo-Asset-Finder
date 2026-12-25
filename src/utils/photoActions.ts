@@ -1,4 +1,5 @@
 import { SPACE_COLLECTION } from '../core/searchUrl';
+import { SKETCH_COLLECTION } from '../core/sketch';
 import type { GalleryAsset } from '../core/types';
 
 /** Things a person can do with any photo, shared by the cards and the detail view. */
@@ -12,7 +13,6 @@ export interface PhotoActions {
 }
 
 export const UPLOAD_COLLECTION = 'Uploaded Session';
-export const SKETCH_COLLECTION = 'Sketch';
 
 export function isOwnPhoto(asset: GalleryAsset): boolean {
   return asset.collection === UPLOAD_COLLECTION || asset.collection === SKETCH_COLLECTION;

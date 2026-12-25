@@ -13,11 +13,6 @@ export function addReference(references: GalleryAsset[], asset: GalleryAsset): G
   return [...references.slice(0, MAX_REFERENCES - 1), asset];
 }
 
-/** Swap one photo and keep its place, for example after a sketch was edited. */
-export function replaceReference(references: GalleryAsset[], oldId: string, asset: GalleryAsset): GalleryAsset[] {
-  return references.map((item) => (item.id === oldId ? asset : item));
-}
-
 /** The search mode follows from the input. Null means there is nothing to search with yet. */
 export function modeForQuery(
   referenceCount: number,

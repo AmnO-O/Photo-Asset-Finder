@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addReference, canBeReference, modeForQuery, reachableTargets, replaceReference } from './references';
+import { addReference, canBeReference, modeForQuery, reachableTargets } from './references';
 import { isShareable, makeSpaceAsset, parseUrl, queryKey, searchUrl, viewUrl } from './searchUrl';
 import { CURATED_GALLERY, PRESET_QUERIES } from '../data/gallery';
 import type { GalleryAsset } from './types';
@@ -19,7 +19,6 @@ test('addReference fills two places, ignores duplicates and then replaces the se
   assert.deepEqual(ids(addReference([a], b)), ['a', 'b']);
   assert.deepEqual(ids(addReference([a, b], a)), ['a', 'b']);
   assert.deepEqual(ids(addReference([a, b], c)), ['a', 'c']);
-  assert.deepEqual(ids(replaceReference([a, b], 'a', c)), ['c', 'b']);
 });
 
 test('modeForQuery follows from the input', () => {

@@ -7,6 +7,7 @@ import { AssetVisual } from './AssetVisual';
 import { BenchmarkBar, type TopKChoice } from './BenchmarkBar';
 import { PhotoCard } from './PhotoCard';
 import { SearchComposer, type SearchComposerProps } from './SearchComposer';
+import { SketchPanel, type SketchPanelProps } from './SketchPanel';
 
 /** Show the cold-start message only when a search is slower than a normal one. */
 const SLOW_SEARCH_SECONDS = 4;
@@ -22,6 +23,8 @@ export interface FinishedSearch extends SearchQuery {
 
 interface SearchViewProps {
   composer: SearchComposerProps;
+  /** Set while the person draws. The panel then takes the place of the search form. */
+  sketch: SketchPanelProps | null;
   shown: FinishedSearch | null;
   error: string | null;
   /** Changes when a person starts a search, so the page can move to the results. */
@@ -40,7 +43,12 @@ interface SearchViewProps {
   onClearBenchmark: () => void;
 }
 
-function LoadingResults() {
+/** The sketch panel takes a part of the width, so fewer photos fit in a row. */
+function gridClass(narrow: boolean): string {
+  return `grid grid-cols-2 gap-3 sm:grid-cols-3 md:gap-4 ${narrow ? 'xl:grid-cols-4' : 'lg:grid-cols-4 xl:grid-cols-5'}`;
+}
+
+function LoadingResults({ narrow }: { narrow: boolean }) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
     const timer = window.setInterval(() => setSeconds((prev) => prev + 1), 1000);
@@ -54,7 +62,7 @@ function LoadingResults() {
           ? 'The search model is waking up. The first search can take 1–2 minutes, later ones a few seconds.'
           : 'Searching…'}
       </p>
-      <div aria-hidden="true" className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:gap-4 lg:grid-cols-4 xl:grid-cols-5">
+      <div aria-hidden="true" className={gridClass(narrow)}>
         {Array.from({ length: 10 }, (_, index) => (
           <div key={index} className="aspect-square animate-pulse rounded-xl bg-sunken" />
         ))}
@@ -72,6 +80,7 @@ function describeSearch({ references, instruction }: SearchQuery): string {
 
 export function SearchView({
   composer,
+  sketch,
   shown,
   error,
   scrollSignal,
@@ -112,12 +121,14 @@ export function SearchView({
       : shown.response.matches.filter((match) => !usedIds.has(match.asset.id));
   const visible = benchmark ? matches.slice(0, topK) : matches;
   const targetIds = new Set(benchmark?.positiveIds);
-  const isOutdated = shown !== null && queryKey(composer) !== queryKey(shown);
+  // While the person draws, new results replace the old ones without a loading screen.
+  const isRefreshing = isLoading && sketch !== null && shown !== null;
+  const isOutdated = !sketch && shown !== null && queryKey(composer) !== queryKey(shown);
   const showStart = !isLoading && !error && !shown;
   const otherRecents = recents.filter((recent) => !shown || queryKey(recent) !== queryKey(shown));
 
-  return (
-    <div className="mx-auto max-w-[1440px] space-y-6 px-4 py-6 md:px-6 md:py-8">
+  const top = sketch ? null : (
+    <>
       <div>
         <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">Find a photo</h1>
         <p className="mt-1 text-sm text-muted">Start from a photo, say what should change, or just describe what you want.</p>
@@ -148,107 +159,134 @@ export function SearchView({
           </button>
         </section>
       )}
+    </>
+  );
 
-      <section ref={resultsRef} aria-labelledby="results-heading" aria-busy={isLoading} className="scroll-mt-20 space-y-4">
-        {showStart ? (
-          <>
-            <h2 id="results-heading" className="text-lg font-semibold tracking-tight">
-              Or start with an example
-            </h2>
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
-              {presets.map((preset) => {
-                const photo = samples.get(preset.referenceIds[0] ?? '');
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => onRunPreset(preset)}
-                    className="group surface-card flex flex-col overflow-hidden text-left hover:border-accent-ink! focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                  >
-                    {photo ? (
-                      <AssetVisual asset={photo} className="aspect-[4/3] w-full" />
-                    ) : (
-                      <span className="flex aspect-[4/3] w-full items-center justify-center bg-sunken text-sm text-muted">Text only</span>
-                    )}
-                    <span className="p-3">
-                      <span className="block text-sm font-semibold">{preset.label}</span>
-                      <span className="mt-0.5 block text-xs text-muted">{preset.instruction}</span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </>
-        ) : (
-          <>
-            <div>
-              <h2 id="results-heading" className="text-xl font-semibold tracking-tight">
-                Results
-              </h2>
-              {shown && !isLoading && !error && (
-                <p role="status" className="mt-0.5 text-sm text-muted">
-                  {shown.exampleLabel && <>Example search: {shown.exampleLabel}. </>}
-                  {matches.length} closest {matches.length === 1 ? 'match' : 'matches'} from{' '}
-                  {shown.response.galleryCount.toLocaleString('en')} photos, ranked by BGE-VL in{' '}
-                  {(shown.response.latencyMs / 1000).toFixed(1)} s
-                </p>
-              )}
-              {isOutdated && !isLoading && !error && (
-                <p className="mt-1 text-sm font-medium text-accent-ink">You changed the search. Press Search to update these results.</p>
-              )}
-            </div>
-
-            {error ? (
-              <div role="alert" className="surface-card flex flex-col items-start gap-3 p-5">
-                <div>
-                  <p className="font-semibold">The search did not finish</p>
-                  <p className="mt-1 text-sm text-muted">{error}</p>
-                </div>
-                <button type="button" onClick={composer.onSearch} className="btn">
-                  <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                  Try again
+  const results = (
+    <section ref={resultsRef} aria-labelledby="results-heading" aria-busy={isLoading} className="scroll-mt-20 space-y-4">
+      {showStart && sketch ? (
+        <div className="flex min-h-48 flex-col items-center justify-center rounded-2xl border border-dashed border-line px-6 py-14 text-center lg:min-h-96">
+          <h2 id="results-heading" className="font-semibold">
+            Photos appear here while you draw
+          </h2>
+          <p className="mt-1 text-sm text-muted">A rough outline is enough. Colour helps too.</p>
+        </div>
+      ) : showStart ? (
+        <>
+          <h2 id="results-heading" className="text-lg font-semibold tracking-tight">
+            Or start with an example
+          </h2>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
+            {presets.map((preset) => {
+              const photo = samples.get(preset.referenceIds[0] ?? '');
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => onRunPreset(preset)}
+                  className="group surface-card flex flex-col overflow-hidden text-left hover:border-accent-ink! focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                >
+                  {photo ? (
+                    <AssetVisual asset={photo} className="aspect-[4/3] w-full" />
+                  ) : (
+                    <span className="flex aspect-[4/3] w-full items-center justify-center bg-sunken text-sm text-muted">Text only</span>
+                  )}
+                  <span className="p-3">
+                    <span className="block text-sm font-semibold">{preset.label}</span>
+                    <span className="mt-0.5 block text-xs text-muted">{preset.instruction}</span>
+                  </span>
                 </button>
-              </div>
-            ) : isLoading ? (
-              <LoadingResults />
-            ) : (
-              <>
-                {benchmark && (
-                  <BenchmarkBar
-                    benchmark={benchmark}
-                    matches={matches}
-                    assetMap={samples}
-                    indexedIds={indexedIds}
-                    topK={topK}
-                    onChangeTopK={setTopK}
-                    onInspect={onInspectAsset}
-                    onClear={onClearBenchmark}
-                  />
-                )}
-                {visible.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-line px-6 py-14 text-center">
-                    <p className="font-semibold">No photos found</p>
-                    <p className="mt-1 text-sm text-muted">Try a shorter description or another photo.</p>
-                  </div>
-                ) : (
-                  <div data-testid="results-grid" className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:gap-4 lg:grid-cols-4 xl:grid-cols-5">
-                    {visible.map((match, index) => (
-                      <PhotoCard
-                        key={match.asset.id}
-                        asset={match.asset}
-                        actions={actions}
-                        rank={index + 1}
-                        badge={targetIds.has(match.asset.id) ? 'Target' : undefined}
-                        onOpen={() => onInspectResult(visible, index)}
-                      />
-                    ))}
-                  </div>
-                )}
-              </>
+              );
+            })}
+          </div>
+        </>
+      ) : (
+        <>
+          <div>
+            <h2 id="results-heading" className="text-xl font-semibold tracking-tight">
+              Results
+            </h2>
+            {shown && (!isLoading || isRefreshing) && !error && (
+              <p role="status" className="mt-0.5 text-sm text-muted">
+                {shown.exampleLabel && <>Example search: {shown.exampleLabel}. </>}
+                {matches.length} closest {matches.length === 1 ? 'match' : 'matches'} from{' '}
+                {shown.response.galleryCount.toLocaleString('en')} photos, ranked by BGE-VL in{' '}
+                {(shown.response.latencyMs / 1000).toFixed(1)} s
+              </p>
             )}
-          </>
-        )}
-      </section>
+            {isOutdated && !isLoading && !error && (
+              <p className="mt-1 text-sm font-medium text-accent-ink">You changed the search. Press Search to update these results.</p>
+            )}
+          </div>
+
+          {error ? (
+            <div role="alert" className="surface-card flex flex-col items-start gap-3 p-5">
+              <div>
+                <p className="font-semibold">The search did not finish</p>
+                <p className="mt-1 text-sm text-muted">{error}</p>
+              </div>
+              <button type="button" onClick={composer.onSearch} className="btn">
+                <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                Try again
+              </button>
+            </div>
+          ) : isLoading && !isRefreshing ? (
+            <LoadingResults narrow={sketch !== null} />
+          ) : (
+            <>
+              {benchmark && (
+                <BenchmarkBar
+                  benchmark={benchmark}
+                  matches={matches}
+                  assetMap={samples}
+                  indexedIds={indexedIds}
+                  topK={topK}
+                  onChangeTopK={setTopK}
+                  onInspect={onInspectAsset}
+                  onClear={onClearBenchmark}
+                />
+              )}
+              {visible.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-line px-6 py-14 text-center">
+                  <p className="font-semibold">No photos found</p>
+                  <p className="mt-1 text-sm text-muted">Try a shorter description or another photo.</p>
+                </div>
+              ) : (
+                <div data-testid="results-grid" className={`${gridClass(sketch !== null)} transition-opacity ${isRefreshing ? 'opacity-60' : ''}`}>
+                  {visible.map((match, index) => (
+                    <PhotoCard
+                      key={match.asset.id}
+                      asset={match.asset}
+                      actions={actions}
+                      rank={index + 1}
+                      badge={targetIds.has(match.asset.id) ? 'Target' : undefined}
+                      onOpen={() => onInspectResult(visible, index)}
+                    />
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </>
+      )}
+    </section>
+  );
+
+  return (
+    <div className="mx-auto max-w-[1440px] px-4 py-6 md:px-6 md:py-8">
+      {sketch ? (
+        <div className="grid items-start gap-6 lg:grid-cols-[24rem_minmax(0,1fr)] xl:grid-cols-[27rem_minmax(0,1fr)]">
+          <div className="scroll-thin lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto">
+            <SketchPanel {...sketch} />
+          </div>
+          {results}
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {top}
+          {results}
+        </div>
+      )}
     </div>
   );
 }

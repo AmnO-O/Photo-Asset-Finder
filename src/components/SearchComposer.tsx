@@ -1,9 +1,9 @@
 import { useState, type RefObject } from 'react';
 import { ImagePlus, Loader2, PencilLine, Search, Sparkles, X } from 'lucide-react';
 import { MAX_REFERENCES, modeForQuery } from '../core/references';
-import { textForSketch } from '../core/sketch';
+import { SKETCH_COLLECTION, textForSketch } from '../core/sketch';
 import type { GalleryAsset } from '../core/types';
-import { isSketchOnly, SKETCH_COLLECTION } from '../utils/photoActions';
+import { isSketchOnly } from '../utils/photoActions';
 import { AssetVisual } from './AssetVisual';
 
 const CHANGE_IDEAS = ['in deep navy', 'at night', 'in heavy rain'];
@@ -196,7 +196,7 @@ export function SearchComposer({
               <p className="mt-2 text-xs text-muted">
                 {hasText
                   ? 'We add “a photo of” before your words, so the search looks for photos and not drawings.'
-                  : 'A drawing alone mostly finds other drawings. Say what it is to find real photos.'}
+                  : 'Add a word or two to get closer, for example what it is or its colour.'}
               </p>
             )
           ) : (

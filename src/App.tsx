@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CURATED_GALLERY, EDA_BENCHMARK_QUERIES, PRESET_QUERIES } from './data/gallery';
 import { extractImageAssetFromFile } from './utils/imageFeatures';
 import {
-  SKETCH_COLLECTION,
   isOwnPhoto,
   isSketchOnly,
   originalUrl,
@@ -10,7 +9,7 @@ import {
   writeStored,
   type PhotoActions,
 } from './utils/photoActions';
-import { addReference, MAX_REFERENCES, modeForQuery, replaceReference } from './core/references';
+import { addReference, MAX_REFERENCES, modeForQuery } from './core/references';
 import {
   isShareable,
   makeSpaceAsset,
@@ -22,7 +21,7 @@ import {
   type SearchQuery,
   type View,
 } from './core/searchUrl';
-import { textForSketch, type SketchStep } from './core/sketch';
+import { BLANK_STEP, SKETCH_COLLECTION, textForSketch, type SketchStep } from './core/sketch';
 import type { BenchmarkQuery, GalleryAsset, PresetQuery, RetrievalResponse } from './core/types';
 import { TopBar, type ThemeMode } from './components/TopBar';
 import { SearchView, type FinishedSearch } from './components/SearchView';
@@ -32,7 +31,6 @@ import { BenchmarksView } from './components/BenchmarksView';
 import { PipelineView } from './components/PipelineView';
 import { PhotoDetail, type DetailItem } from './components/PhotoDetail';
 import { PhotoPicker, type SpaceGallery } from './components/PhotoPicker';
-import { SketchDialog } from './components/SketchDialog';
 import { TopLayer } from './components/TopLayer';
 
 /** The Space returns at most 50 matches, so always ask for all of them. */
@@ -47,9 +45,22 @@ interface RunOptions {
   history?: 'push' | 'replace' | 'none';
   /** Move the page to the results. Off for searches the app starts itself. */
   scroll?: boolean;
+  /** A search while the person draws: show the results, but keep it out of the history and the recent list. */
+  live?: boolean;
 }
 
-type OpenDialog = { type: 'picker' } | { type: 'sketch'; editing?: { id: string; step?: SketchStep } } | null;
+/** The sketch that is being drawn, beside its results. */
+interface Drawing {
+  /** The other photos of the search, and the place that the sketch takes among them. */
+  photos: GalleryAsset[];
+  slot: number;
+  step: SketchStep;
+  text: string;
+  /** The results from before, to go back to when nothing was drawn. */
+  before: FinishedSearch | null;
+}
+
+type OpenDialog = { type: 'picker' } | null;
 
 /** Storage keeps ids only; photos are rebuilt from them. */
 function loadSaved(): GalleryAsset[] {
@@ -98,6 +109,7 @@ export function App() {
   const [pinpointAvailable, setPinpointAvailable] = useState<boolean | null>(null);
 
   const [dialog, setDialog] = useState<OpenDialog>(null);
+  const [drawing, setDrawing] = useState<Drawing | null>(null);
   const [detail, setDetail] = useState<{ items: DetailItem[]; index: number; isResult: boolean } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -105,6 +117,13 @@ export function App() {
   const running = useRef<AbortController | null>(null);
   const finished = useRef(new Map<string, FinishedSearch>());
   const lastSearch = useRef({ url: '/', key: '' });
+  /** The newest search from the sketch panel, one waiting place for the next, and whether one is running. */
+  const live = useRef<{ result: FinishedSearch | null; next: SearchQuery | null; isRunning: boolean; turn: number }>({
+    result: null,
+    next: null,
+    isRunning: false,
+    turn: 0,
+  });
   /** The marks behind each sketch photo, so it can be edited again. */
   const sketchSteps = useRef(new Map<string, SketchStep>());
   /** Set when a person starts a search; the results take it and scroll into view. */
@@ -166,6 +185,13 @@ export function App() {
     if (needsSpace && space.status === 'idle') void loadSpace();
   }, [needsSpace, space.status, loadSpace]);
 
+  /** Close the drawing panel and drop the searches that it still wanted to make. */
+  const stopDrawing = useCallback(() => {
+    live.current.next = null;
+    live.current.turn += 1;
+    setDrawing(null);
+  }, []);
+
   const runSearch = useCallback(async (query: SearchQuery, options: RunOptions = {}) => {
     const mode = modeForQuery(query.references.length, query.instruction);
     if (!mode) return;
@@ -178,28 +204,38 @@ export function App() {
 
     setReferences(query.references);
     setInstruction(query.instruction);
-    setView('search');
     setNotice(null);
     setError(null);
 
+    if (!options.live) {
+      stopDrawing();
+      setView('search');
+    }
     const url = options.exampleLabel ? '/' : searchUrl(query);
-    lastSearch.current = { url, key };
-    if (options.history === 'replace') window.history.replaceState({ key }, '', url);
+    if (!options.live) lastSearch.current = { url, key };
+    if (options.live) {
+      // The address bar follows when the drawing is done.
+    } else if (options.history === 'replace') window.history.replaceState({ key }, '', url);
     else if (options.history !== 'none') window.history.pushState({ key }, '', url);
-    if (options.scroll !== false) {
+    if (options.scroll !== false && !options.live) {
       wantsScroll.current = true;
       setScrollSignal((prev) => prev + 1);
     }
 
     /** Show a result, and remember the search when a person asked for it. */
     function finish(search: FinishedSearch) {
-      finished.current.set(key, search);
       setShown(search);
+      if (options.live) {
+        live.current.result = search;
+        return;
+      }
+      finished.current.set(key, search);
       if (search.benchmark || search.exampleLabel) return;
       setRecents((prev) => [query, ...prev.filter((item) => queryKey(item) !== queryKey(query))].slice(0, MAX_RECENTS));
     }
 
-    const known = finished.current.get(key);
+    const liveResult = live.current.result;
+    const known = finished.current.get(key) ?? (liveResult?.key === key ? liveResult : undefined);
     if (known) {
       finish({ ...known, exampleLabel: options.exampleLabel });
       setIsLoading(false);
@@ -237,9 +273,27 @@ export function App() {
         setIsLoading(false);
       }
     }
-  }, []);
+  }, [stopDrawing]);
+
+  /** Search while drawing. Strokes can be faster than the model, so only the newest drawing waits for its turn. */
+  const searchLive = useCallback(
+    async (query: SearchQuery) => {
+      const state = live.current;
+      state.next = query;
+      if (state.isRunning) return;
+      state.isRunning = true;
+      while (state.next) {
+        const next: SearchQuery = state.next;
+        state.next = null;
+        await runSearch(next, { live: true });
+      }
+      state.isRunning = false;
+    },
+    [runSearch]
+  );
 
   function cancelSearch() {
+    live.current.next = null;
     running.current?.abort();
     running.current = null;
     setIsLoading(false);
@@ -251,6 +305,7 @@ export function App() {
       const target = parseUrl(window.location.search);
       setView(target.view);
       setDialog(null);
+      stopDrawing();
       setDetail(null);
       if (target.view !== 'search') return;
 
@@ -300,7 +355,7 @@ export function App() {
       setShown(null);
       setError(null);
     },
-    [runSearch]
+    [runSearch, stopDrawing]
   );
 
   useEffect(() => {
@@ -348,6 +403,7 @@ export function App() {
     setReferences(update);
     setNotice(null);
     setDialog(null);
+    stopDrawing();
     navigate('search');
     focusText();
   }
@@ -356,6 +412,7 @@ export function App() {
     async (files: File[]) => {
       const images = files.filter((file) => file.type.startsWith('image/'));
       setDialog(null);
+      stopDrawing();
       navigate('search');
       if (images.length === 0) {
         setNotice('That file is not a photo. Use a PNG, JPG or WebP image.');
@@ -373,7 +430,7 @@ export function App() {
         setIsAddingPhoto(false);
       }
     },
-    [navigate]
+    [navigate, stopDrawing]
   );
 
   // Drop or paste a photo anywhere on the Search and Browse pages.
@@ -415,15 +472,77 @@ export function App() {
     };
   }, [acceptsPhotos, addPhotos]);
 
-  async function handleUseSketch(file: File, step: SketchStep, text: string, editedId?: string) {
-    try {
-      const drawn = await extractImageAssetFromFile(file);
-      const sketch: GalleryAsset = { ...drawn, title: 'Your sketch', collection: SKETCH_COLLECTION };
-      sketchSteps.current.set(sketch.id, step);
+  /** Open the drawing panel, for a new sketch or to change one that is already in the search. */
+  function startDrawing(editedId?: string) {
+    cancelSearch();
+    const edited = references.findIndex((asset) => asset.id === editedId);
+    const isNew = edited < 0;
+    setDialog(null);
+    setNotice(null);
+    setError(null);
+    setDrawing({
+      photos: references,
+      slot: isNew ? Math.min(references.length, MAX_REFERENCES - 1) : edited,
+      step: (editedId && sketchSteps.current.get(editedId)) || BLANK_STEP,
+      text: instruction,
+      before: shown,
+    });
+    if (isNew) setShown(null);
+  }
+
+  /** The search that the drawing panel asks for: its sketch, the other photo and the words. */
+  async function sketchQuery(panel: Drawing, file: File, step: SketchStep, text: string): Promise<SearchQuery> {
+    // The same drawing with other words, or after an undo back to the start, keeps its photo.
+    const known = [...references, ...panel.photos].find((asset) => sketchSteps.current.get(asset.id) === step);
+    const drawn = known ?? (await extractImageAssetFromFile(file));
+    const sketch: GalleryAsset = { ...drawn, title: 'Your sketch', collection: SKETCH_COLLECTION };
+    sketchSteps.current.set(sketch.id, step);
+    const photos = [...panel.photos];
+    photos[panel.slot] = sketch;
+    return { references: photos, instruction: text };
+  }
+
+  /** Search after every stroke. The file is null when the canvas is blank. */
+  async function handleSketchChange(file: File | null, step: SketchStep, text: string) {
+    if (!drawing) return;
+    const turn = ++live.current.turn;
+    setDrawing({ ...drawing, step, text });
+    if (!file) {
+      cancelSearch();
+      setReferences(drawing.photos.filter((_, index) => index !== drawing.slot));
       setInstruction(text);
-      applyToSearch((prev) => (editedId ? replaceReference(prev, editedId, sketch) : addReference(prev, sketch)));
+      setError(null);
+      setShown(null);
+      return;
+    }
+    try {
+      const query = await sketchQuery(drawing, file, step, text);
+      if (turn === live.current.turn) void searchLive(query);
     } catch {
-      setDialog(null);
+      setNotice('The sketch could not be read. Please draw it again.');
+    }
+  }
+
+  /** Close the panel. The drawing becomes one of the photos of a normal search. */
+  async function finishDrawing(file: File | null, step: SketchStep, text: string) {
+    if (!drawing) return;
+    live.current.turn += 1;
+    if (!file) {
+      cancelSearch();
+      setReferences(drawing.photos.filter((_, index) => index !== drawing.slot));
+      setInstruction(text);
+      setError(null);
+      setShown(drawing.before);
+      stopDrawing();
+      return;
+    }
+    try {
+      const query = await sketchQuery(drawing, file, step, text);
+      // Done without a change is not a new search, so it gets no new step in the browser history.
+      const isSame = queryKey(query) === lastSearch.current.key;
+      void runSearch(query, { scroll: false, history: isSame ? 'none' : 'push' });
+    } catch {
+      stopDrawing();
       setNotice('The sketch could not be read. Please draw it again.');
     }
   }
@@ -541,13 +660,22 @@ export function App() {
               onChangeInstruction: setInstruction,
               onAddPhoto: () => setDialog({ type: 'picker' }),
               onRemovePhoto: (id) => setReferences((prev) => prev.filter((asset) => asset.id !== id)),
-              onEditSketch: (asset) =>
-                setDialog({ type: 'sketch', editing: { id: asset.id, step: sketchSteps.current.get(asset.id) } }),
-              onSearch: () => void runSearch({ references, instruction }),
+              onEditSketch: (asset) => startDrawing(asset.id),
+              onSearch: () => void (drawing ? searchLive : runSearch)({ references, instruction }),
               onCancel: cancelSearch,
               onClear: clearSearch,
               onImproveQuery: improveQuery,
             }}
+            sketch={
+              drawing && {
+                initialStep: drawing.step,
+                initialText: drawing.text,
+                otherPhoto: drawing.photos.find((_, index) => index !== drawing.slot),
+                guesses: shown?.response.guesses ?? [],
+                onChange: (file, step, text) => void handleSketchChange(file, step, text),
+                onDone: (file, step, text) => void finishDrawing(file, step, text),
+              }
+            }
             shown={shown}
             error={error}
             scrollSignal={scrollSignal}
@@ -635,15 +763,7 @@ export function App() {
           onRetrySpace={() => void loadSpace()}
           onPick={(asset) => applyToSearch((prev) => addReference(prev, asset))}
           onUpload={(files) => void addPhotos(files)}
-          onDraw={() => setDialog({ type: 'sketch' })}
-          onClose={() => setDialog(null)}
-        />
-      )}
-      {dialog?.type === 'sketch' && (
-        <SketchDialog
-          initialStep={dialog.editing?.step}
-          initialText={instruction}
-          onUse={(file, step, text) => void handleUseSketch(file, step, text, dialog.editing?.id)}
+          onDraw={() => startDrawing()}
           onClose={() => setDialog(null)}
         />
       )}
