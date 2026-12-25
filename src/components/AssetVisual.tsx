@@ -8,6 +8,8 @@ interface AssetVisualProps {
   priority?: boolean;
   /** 'contain' shows the whole photo, 'cover' fills the box. */
   fit?: 'cover' | 'contain';
+  /** For a grid of tiles: load a smaller file, so a page of photos appears faster. */
+  isSmall?: boolean;
 }
 
 function StudyPlateSvg({ variant, title }: { variant: NonNullable<GalleryAsset['plateVariant']>; title: string }) {
@@ -157,12 +159,18 @@ function pinUrlForSignature(signature: string): string | null {
   return `https://i.pinimg.com/736x/${clean.slice(0, 2)}/${clean.slice(2, 4)}/${clean.slice(4, 6)}/${clean}.jpg`;
 }
 
-export function AssetVisual({ asset, className = '', priority = false, fit = 'cover' }: AssetVisualProps) {
-  const [imgFailed, setImgFailed] = useState(false);
-  const [useMirror, setUseMirror] = useState(false);
+export function AssetVisual({ asset, className = '', priority = false, fit = 'cover', isSmall = false }: AssetVisualProps) {
+  const [failedCount, setFailedCount] = useState(0);
 
-  const mirrorUrl = asset.imageUrl ? pinUrlForSignature(asset.id) : null;
-  const resolvedSrc = useMirror && mirrorUrl ? mirrorUrl : asset.imageUrl;
+  // Try these in order. Flickr rate-limits bulk hotlinks (HTTP 429), so the last one is the CDN mirror.
+  const sources: string[] = [];
+  if (asset.imageUrl) {
+    if (isSmall) sources.push(asset.imageUrl.replace('//i.pinimg.com/736x/', '//i.pinimg.com/474x/'));
+    sources.push(asset.imageUrl);
+    const mirrorUrl = pinUrlForSignature(asset.id);
+    if (mirrorUrl) sources.push(mirrorUrl);
+  }
+  const src = [...new Set(sources)][failedCount];
 
   if (asset.kind === 'plate' && asset.plateVariant) {
     return (
@@ -172,7 +180,7 @@ export function AssetVisual({ asset, className = '', priority = false, fit = 'co
     );
   }
 
-  if (!resolvedSrc || imgFailed) {
+  if (!src) {
     return (
       <div
         className={`flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#ECECF0] to-[#E2E2E8] p-4 text-center dark:from-[#16161B] dark:to-[#0D0D10] ${className}`}
@@ -186,18 +194,11 @@ export function AssetVisual({ asset, className = '', priority = false, fit = 'co
   return (
     <div className={`relative overflow-hidden bg-[#E9E9EF] dark:bg-[#1A1A20] ${className}`}>
       <img
-        src={resolvedSrc}
+        src={src}
         alt={asset.title}
         referrerPolicy="no-referrer"
         loading={priority ? 'eager' : 'lazy'}
-        onError={() => {
-          // Flickr rate-limits bulk hotlinks (HTTP 429); retry once through the CDN mirror.
-          if (!useMirror && mirrorUrl && mirrorUrl !== asset.imageUrl) {
-            setUseMirror(true);
-          } else {
-            setImgFailed(true);
-          }
-        }}
+        onError={() => setFailedCount((count) => count + 1)}
         draggable={false}
         className={
           fit === 'contain'

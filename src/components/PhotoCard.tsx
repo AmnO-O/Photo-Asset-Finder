@@ -31,7 +31,7 @@ export function PhotoCard({ asset, actions, onOpen, rank, badge, showTitle = fal
           aria-label={`View ${name}`}
           className="block w-full overflow-hidden rounded-xl border border-line bg-surface transition-colors group-hover:border-accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
-          <AssetVisual asset={asset} className="aspect-square w-full" />
+          <AssetVisual asset={asset} isSmall className="aspect-square w-full" />
         </button>
         {rank && (
           <span className="pointer-events-none absolute top-2 left-2 rounded-md bg-black/70 px-1.5 py-0.5 text-xs font-semibold tabular-nums text-white">
