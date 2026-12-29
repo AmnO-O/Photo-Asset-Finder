@@ -203,11 +203,11 @@ follows CLIP~\cite{clip}: it has an image encoder $f$ and a text encoder $g$, an
 give vectors with 768 numbers in the same space. Its authors trained it for queries
 that mix pictures and words.
 
-Let $n(v)=v/\lVert v\rVert_2$. Every gallery photo is encoded once and stored as a
+Let $n(v) = \dfrac{v}{\lVert v\rVert_2}$. Every gallery photo is encoded once and stored as a
 unit vector $e_i=n(f(\text{photo}_i))$. A query has $m$ reference photos
 $r_1,\dots,r_m$ (one or two) and words $w$. Its vector and the score of photo $i$ are
 \begin{equation}
-q=n\Bigl(\tfrac{1}{m}\sum_{j=1}^{m} f(r_j)+g(w)\Bigr),\qquad
+q=n\!\left(n\!\left(\frac{1}{m}\sum_{j=1}^{m} f(r_j)\right)+n(g(w))\right),\qquad
 \mathrm{score}_i=q\cdot e_i .
 \label{eq:query}
 \end{equation}
@@ -328,7 +328,7 @@ these queries on the live model.
 \toprule
 \textbf{Source} & \textbf{Use} & \textbf{Terms} & \textbf{In the repository} \\
 \midrule
-PinPoint sample, 37 images & Live gallery and example queries & Data CC BY 4.0; photos belong to their owners & Yes \\
+PinPoint sample, 37 images & Live gallery, example queries, and 8 images in the local test engine & Data CC BY 4.0; photos belong to their owners & Yes \\
 PinPoint, 2,000 more images & Live gallery & Photos belong to their owners & Vectors and links \\
 PinPoint queries & Dataset page & CC BY 4.0 & No \\
 Quick, Draw! drawings & Averages for the sketch search, and test drawings & CC BY 4.0 & Averages \\
@@ -478,22 +478,25 @@ In \textit{ICML}, 2021.
 \bibitem{faiss}
 J. Johnson, M. Douze, and H. J\'egou.
 Billion-scale similarity search with GPUs.
-\textit{arXiv:1702.08734}, 2017.
+\textit{IEEE Transactions on Big Data}, 7(3):535--547, 2021.
+\url{https://arxiv.org/abs/1702.08734}
 
 \bibitem{infonce}
 A. van den Oord, Y. Li, and O. Vinyals.
 Representation learning with contrastive predictive coding.
 \textit{arXiv:1807.03748}, 2018.
+\url{https://arxiv.org/abs/1807.03748}
 
 \bibitem{quickdraw}
 D. Ha and D. Eck.
 A neural representation of sketch drawings.
-\textit{arXiv:1704.03477}, 2017.
-Drawings: Quick, Draw! dataset by Google, CC BY 4.0.
+In \textit{ICLR}, 2018.
+\url{https://arxiv.org/abs/1704.03477}.
+Drawings: Quick, Draw! dataset by Google, CC BY 4.0,
 \url{https://github.com/googlecreativelab/quickdraw-dataset}
 
 \bibitem{pinpoint}
-Mahadev et al.
+R. Mahadev et al.
 PinPoint: Evaluation of composed image retrieval with explicit negatives,
 multi-image queries, and paraphrase testing.
 In \textit{CVPR}, 2026.
